@@ -8,6 +8,8 @@
     "build": "tsc --noEmit && vite build"
   },
   "dependencies": {
+    "@fontsource/chonburi": "^6.0.1",
+    "@fontsource/mitr": "^6.0.1",
     "@siamsetthi/rules": "0.1.0",
     "@siamsetthi/shared": "0.1.0",
     "@vitejs/plugin-react": "^5.1.2",

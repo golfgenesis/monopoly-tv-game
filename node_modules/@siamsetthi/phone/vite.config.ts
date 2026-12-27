@@ -7,6 +7,9 @@ import { defineConfig } from "vite";
 export default defineConfig(({ command }) => ({
   base: command === "build" ? "/phone/" : "/",
   plugins: [react()],
+  // packages/shared has React components too. One copy of React only, even when the drive letter's case differs.
+  resolve: { dedupe: ["react", "react-dom"] },
+  build: { target: "chrome87" },
   server: {
     host: "0.0.0.0",
     port: 5174,

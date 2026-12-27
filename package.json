@@ -9,8 +9,12 @@
   ],
   "scripts": {
     "dev": "concurrently -n server,tv,phone -c cyan,yellow,green \"npm run dev --workspace @siamsetthi/server\" \"npm run dev --workspace @siamsetthi/tv\" \"npm run dev --workspace @siamsetthi/phone\"",
-    "test": "npm run test --workspace @siamsetthi/rules",
-    "build": "npm run build --workspaces --if-present"
+    "test": "npm run test --workspace @siamsetthi/rules --workspace @siamsetthi/engine",
+    "build": "npm run build --workspaces --if-present",
+    "apk": "node scripts/android-tv.mjs build",
+    "apk:install": "node scripts/android-tv.mjs install",
+    "apk:pair": "node scripts/android-tv.mjs pair",
+    "start": "npm start --workspace @siamsetthi/server"
   },
   "devDependencies": {
     "@types/node": "^20.19.0",

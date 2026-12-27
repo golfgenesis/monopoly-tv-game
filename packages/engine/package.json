@@ -1,0 +1,19 @@
+{
+  "name": "@siamsetthi/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@siamsetthi/rules": "0.1.0",
+    "@siamsetthi/shared": "0.1.0"
+  },
+  "devDependencies": {
+    "vitest": "^4.0.15"
+  }
+}

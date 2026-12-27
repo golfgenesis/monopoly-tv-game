@@ -10,3 +10,7 @@ docs
 .vscode
 .vite
 **/.vite
+# secrets stay out of the image (compose passes TUNNEL_TOKEN to cloudflared itself)
+.env
+# the Android TV app is built on a PC, not in the image
+apps/androidtv

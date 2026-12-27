@@ -11,17 +11,19 @@ import type {
   CardEffect,
   GameAction,
   GameEvent,
+  GameFx,
   GameState,
   GroupId,
   OwnableTile,
   Player,
   Tile
 } from "./types";
+import { JAIL_FINE, netWorth, unmortgageCost } from "./queries";
 
 const STARTING_MONEY = 15000;
-const JAIL_FINE = 500;
 const TURN_SECONDS = 30;
 const MAX_BUILD = 5; // 5 === hotel
+const DEFAULT_ROUNDS = 20;
 
 export function createInitialState(roomCode: string): GameState {
   return {
@@ -31,6 +33,8 @@ export function createInitialState(roomCode: string): GameState {
     currentPlayerId: null,
     dice: null,
     rollCount: 0,
+    round: 1,
+    maxRounds: DEFAULT_ROUNDS,
     isDoubles: false,
     doublesCount: 0,
     canRoll: false,
@@ -43,13 +47,20 @@ export function createInitialState(roomCode: string): GameState {
     auction: null,
     trade: null,
     events: [{ id: cryptoId(), message: `สร้างห้อง ${roomCode} แล้ว`, tone: "info" }],
+    fx: [],
+    fxSeq: 0,
+    fxUntil: 0,
+    pace: 1,
     winnerId: null,
     turnEndsAt: null,
     turnSeconds: TURN_SECONDS
   };
 }
 
-/** Deep-ish clone so the complex actions can mutate a draft safely. */
+/**
+ * Deep-ish clone so the complex actions can mutate a draft safely. Also opens a
+ * fresh effect list: whatever the action pushes is what the TV will perform.
+ */
 function clone(state: GameState): GameState {
   return {
     ...state,
@@ -67,7 +78,9 @@ function clone(state: GameState): GameState {
           requestProps: [...state.trade.requestProps]
         }
       : null,
-    events: [...state.events]
+    events: [...state.events],
+    fx: [],
+    fxSeq: state.fxSeq + 1
   };
 }
 
@@ -81,6 +94,8 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       next.players.push({
         ...action.player,
         isBot: action.player.isBot ?? false,
+        isLocal: action.player.isLocal ?? false,
+        online: true,
         money: STARTING_MONEY,
         position: 0,
         properties: [],
@@ -104,24 +119,43 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       return next;
     }
 
+    case "removePlayer": {
+      const idx = state.players.findIndex((p) => p.id === action.playerId);
+      if (state.phase !== "lobby" || idx === -1) return state;
+      const next = clone(state);
+      const [removed] = next.players.splice(idx, 1);
+      log(next, `${removed.name} ออกจากห้อง`, "info");
+      return next;
+    }
+
+    case "setMaxRounds": {
+      const maxRounds = Math.floor(action.maxRounds);
+      if (state.phase !== "lobby" || !(maxRounds >= 0 && maxRounds <= 200)) return state;
+      return { ...clone(state), maxRounds };
+    }
+
     case "startGame": {
       if (state.phase !== "lobby" || state.players.length < 2) {
         return state;
       }
       const next = clone(state);
       next.phase = "playing";
+      next.round = 1;
       next.currentPlayerId = next.players[0]?.id ?? null;
       next.canRoll = true;
       next.hasRolled = false;
       next.doublesCount = 0;
       next.dice = null;
       log(next, `เริ่มเกม! ตาแรกของ ${next.players[0]?.name}`, "turn");
+      next.fx.push({ kind: "start" });
+      if (next.currentPlayerId) next.fx.push({ kind: "turn", playerId: next.currentPlayerId });
       return next;
     }
 
     case "resetGame": {
       const next = clone(state);
       next.phase = "lobby";
+      next.round = 1;
       next.players = next.players.map((p) => ({
         ...p,
         money: STARTING_MONEY,
@@ -145,6 +179,7 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       next.auction = null;
       next.trade = null;
       next.winnerId = null;
+      next.isDoubles = false;
       next.events = [{ id: cryptoId(), message: "เริ่มเกมใหม่ รอผู้เล่นพร้อม", tone: "info" }];
       return next;
     }
@@ -167,6 +202,7 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       next.ownership[tile.id] = player.id;
       next.pendingPurchaseTileId = null;
       log(next, `${player.name} ซื้อ ${tile.name} ในราคา ฿${tile.price.toLocaleString()}`, "good");
+      next.fx.push({ kind: "buy", playerId: player.id, tileId: tile.id, amount: tile.price, auction: false });
       return next;
     }
 
@@ -217,6 +253,10 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       player.inJail = false;
       player.jailTurns = 0;
       log(next, `${player.name} จ่ายค่าประกัน ฿${JAIL_FINE} ออกจากคุก`, "info");
+      next.fx.push(
+        { kind: "pay", from: player.id, to: null, amount: JAIL_FINE, reason: "bail" },
+        { kind: "jailOut", playerId: player.id, how: "fine" }
+      );
       return next;
     }
 
@@ -229,6 +269,7 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       player.inJail = false;
       player.jailTurns = 0;
       log(next, `${player.name} ใช้บัตรพ้นโทษออกจากคุก`, "good");
+      next.fx.push({ kind: "jailOut", playerId: player.id, how: "card" });
       return next;
     }
 
@@ -276,6 +317,7 @@ function handleRoll(
   const isDoubles = dice[0] === dice[1];
   next.isDoubles = isDoubles;
   next.hasRolled = true;
+  next.fx.push({ kind: "roll", playerId, dice, doubles: isDoubles });
 
   // --- In jail: rolling is an escape attempt ---
   if (player.inJail) {
@@ -283,19 +325,22 @@ function handleRoll(
       player.inJail = false;
       player.jailTurns = 0;
       log(next, `${player.name} ทอยได้แต้มคู่ ${dice[0]}-${dice[1]} ออกจากคุก!`, "good");
+      next.fx.push({ kind: "jailOut", playerId, how: "doubles" });
       advanceAndResolve(next, player, steps, draw);
     } else {
       player.jailTurns += 1;
       if (player.jailTurns >= 3) {
         log(next, `${player.name} ครบ 3 ตา จ่ายค่าประกัน ฿${JAIL_FINE}`, "bad");
-        charge(next, player, JAIL_FINE, null);
+        charge(next, player, JAIL_FINE, null, "bail");
         if (player.status === "active") {
           player.inJail = false;
           player.jailTurns = 0;
+          next.fx.push({ kind: "jailOut", playerId, how: "fine" });
           advanceAndResolve(next, player, steps, draw);
         }
       } else {
         log(next, `${player.name} ทอย ${dice[0]}-${dice[1]} ยังออกจากคุกไม่ได้`, "info");
+        next.fx.push({ kind: "jailStay", playerId });
       }
     }
     next.canRoll = false; // jail attempt never grants another roll
@@ -329,10 +374,8 @@ function advanceAndResolve(
 ): void {
   const from = player.position;
   const to = (from + steps) % BOARD.length;
-  if (from + steps >= BOARD.length) {
-    player.money += salary();
-    log(next, `${player.name} ผ่านช่องเงินเดือน +฿${salary().toLocaleString()}`, "good");
-  }
+  next.fx.push({ kind: "move", playerId: player.id, from, to, mode: "walk" });
+  if (from + steps >= BOARD.length) paySalary(next, player);
   player.position = to;
   if (announceMove) {
     log(next, `${player.name} ทอยได้ ${steps} เดินไป ${BOARD[to].name}`, "turn");
@@ -358,7 +401,7 @@ function resolveLanding(
       if (owner && !next.mortgaged[tile.id]) {
         const rent = computeRent(next, tile, ownerId, diceSum);
         log(next, `${player.name} จ่ายค่าเช่า ${tile.name} ฿${rent.toLocaleString()} ให้ ${owner.name}`, "bad");
-        charge(next, player, rent, ownerId);
+        charge(next, player, rent, ownerId, "rent", tile.id);
       } else {
         log(next, `${player.name} แวะ ${tile.name} (จำนองอยู่ ไม่ต้องจ่าย)`, "info");
       }
@@ -369,7 +412,7 @@ function resolveLanding(
   switch (tile.kind) {
     case "tax":
       log(next, `${player.name} เสีย ${tile.name} ฿${tile.amount.toLocaleString()}`, "bad");
-      charge(next, player, tile.amount, null);
+      charge(next, player, tile.amount, null, "tax", tile.id);
       return;
     case "chance":
     case "community": {
@@ -377,6 +420,7 @@ function resolveLanding(
       const card = deck[Math.min(deck.length - 1, Math.floor(draw * deck.length))];
       next.activeCard = card;
       log(next, `${player.name} เปิดการ์ด${tile.kind === "chance" ? "ดวง" : "งานบุญ"}: ${card.text}`, card.tone === "bad" ? "bad" : card.tone === "good" ? "good" : "info");
+      next.fx.push({ kind: "card", playerId: player.id, deck: tile.kind, card });
       applyCard(next, player, card, draw);
       return;
     }
@@ -396,9 +440,10 @@ function applyCard(next: GameState, player: Player, card: CardEffect, draw: numb
   switch (card.kind) {
     case "gain":
       player.money += card.amount ?? 0;
+      next.fx.push({ kind: "pay", from: null, to: player.id, amount: card.amount ?? 0, reason: "card" });
       return;
     case "pay":
-      charge(next, player, card.amount ?? 0, null);
+      charge(next, player, card.amount ?? 0, null, "card");
       return;
     case "jailCard":
       player.jailCards += 1;
@@ -410,7 +455,7 @@ function applyCard(next: GameState, player: Player, card: CardEffect, draw: numb
       const amount = card.amount ?? 0;
       for (const other of next.players) {
         if (other.id === player.id || other.status !== "active") continue;
-        charge(next, other, amount, player.id);
+        charge(next, other, amount, player.id, "card");
       }
       return;
     }
@@ -421,17 +466,15 @@ function applyCard(next: GameState, player: Player, card: CardEffect, draw: numb
       // them — the money always goes to the players, never silently to the bank.
       for (const other of next.players) {
         if (other.id === player.id || other.status !== "active") continue;
-        charge(next, player, amount, other.id);
+        charge(next, player, amount, other.id, "card");
         if (player.status !== "active") break;
       }
       return;
     }
     case "moveTo": {
       const target = card.target ?? GO_INDEX;
-      if (card.awardSalary && target <= player.position) {
-        player.money += salary();
-        log(next, `${player.name} ผ่านช่องเงินเดือน +฿${salary().toLocaleString()}`, "good");
-      }
+      next.fx.push({ kind: "move", playerId: player.id, from: player.position, to: target, mode: "fly" });
+      if (card.awardSalary && target <= player.position) paySalary(next, player);
       player.position = target;
       // Resolve the destination (won't be another card tile in our decks).
       resolveLanding(next, player, target, draw, 0);
@@ -464,8 +507,9 @@ function handleBuild(state: GameState, playerId: string, tileId: string, delta: 
     if (player.money < tile.houseCost) return state;
     player.money -= tile.houseCost;
     next.buildings[tileId] = current + 1;
-    const label = current + 1 === MAX_BUILD ? "โรงแรม" : `บ้านหลังที่ ${current + 1}`;
+    const label = current + 1 === MAX_BUILD ? "โรงแรม" : `บ้านหลังที่ ${current + 1} `;
     log(next, `${player.name} สร้าง${label}ที่ ${tile.name}`, "good");
+    next.fx.push({ kind: "build", playerId, tileId, level: current + 1, amount: tile.houseCost });
   } else {
     if (current <= 0) return state;
     const max = Math.max(...groupTiles.map((t) => next.buildings[t.id] ?? 0));
@@ -473,6 +517,7 @@ function handleBuild(state: GameState, playerId: string, tileId: string, delta: 
     next.buildings[tileId] = current - 1;
     player.money += Math.round(tile.houseCost / 2);
     log(next, `${player.name} ขายสิ่งปลูกสร้างที่ ${tile.name} คืน ฿${Math.round(tile.houseCost / 2).toLocaleString()}`, "info");
+    next.fx.push({ kind: "sell", playerId, tileId, level: current - 1, amount: Math.round(tile.houseCost / 2) });
   }
   return next;
 }
@@ -493,13 +538,15 @@ function handleMortgage(state: GameState, playerId: string, tileId: string, on: 
     next.mortgaged[tileId] = true;
     player.money += tile.mortgage;
     log(next, `${player.name} จำนอง ${tile.name} รับ ฿${tile.mortgage.toLocaleString()}`, "info");
+    next.fx.push({ kind: "mortgage", playerId, tileId, amount: tile.mortgage, on: true });
   } else {
     if (!next.mortgaged[tileId]) return state;
-    const cost = Math.round(tile.mortgage * 1.1);
+    const cost = unmortgageCost(tile);
     if (player.money < cost) return state;
     player.money -= cost;
     next.mortgaged[tileId] = false;
     log(next, `${player.name} ไถ่ถอน ${tile.name} จ่าย ฿${cost.toLocaleString()}`, "info");
+    next.fx.push({ kind: "mortgage", playerId, tileId, amount: cost, on: false });
   }
   return next;
 }
@@ -521,18 +568,19 @@ function handleEndTurn(state: GameState, playerId: string): GameState {
   }
   const next = clone(state);
 
-  const active = next.players.filter((p) => p.status === "active");
-  if (active.length <= 1) {
-    next.phase = "finished";
-    next.winnerId = active[0]?.id ?? null;
-    next.currentPlayerId = null;
-    next.canRoll = false;
-    next.turnEndsAt = null;
-    log(next, `🏆 ${active[0]?.name ?? "ไม่มีผู้ชนะ"} คือเศรษฐีที่ยิ่งใหญ่!`, "turn");
-    return next;
-  }
+  if (finishIfDecided(next)) return next;
 
   const nextPlayer = nextActivePlayer(next);
+  const seat = (p: Player | undefined) => next.players.findIndex((x) => x.id === p?.id);
+  if (nextPlayer && seat(nextPlayer) <= seat(byId(next, playerId))) {
+    if (next.maxRounds > 0 && next.round >= next.maxRounds) {
+      const active = next.players.filter((p) => p.status === "active");
+      const richest = active.reduce((best, p) => (netWorth(next, p) > netWorth(next, best) ? p : best));
+      finish(next, richest, true);
+      return next;
+    }
+    next.round += 1;
+  }
   next.currentPlayerId = nextPlayer?.id ?? null;
   next.canRoll = true;
   next.hasRolled = false;
@@ -543,8 +591,31 @@ function handleEndTurn(state: GameState, playerId: string): GameState {
   next.activeCard = null;
   if (nextPlayer) {
     log(next, `ถึงตา ${nextPlayer.name}`, "turn");
+    next.fx.push({ kind: "turn", playerId: nextPlayer.id });
   }
   return next;
+}
+
+/** One player left standing → the game is over, whoever's turn it was. */
+function finishIfDecided(next: GameState): boolean {
+  const active = next.players.filter((p) => p.status === "active");
+  if (active.length > 1) return false;
+  finish(next, active[0], false);
+  return true;
+}
+
+function finish(next: GameState, winner: Player | undefined, byRounds: boolean): void {
+  next.phase = "finished";
+  next.winnerId = winner?.id ?? null;
+  next.currentPlayerId = null;
+  next.canRoll = false;
+  next.pendingPurchaseTileId = null;
+  next.auction = null;
+  next.trade = null;
+  next.turnEndsAt = null;
+  const why = byRounds ? `ครบ ${next.maxRounds} รอบ — ` : "";
+  log(next, `🏆 ${why}${winner?.name ?? "ไม่มีผู้ชนะ"} คือเศรษฐีที่ยิ่งใหญ่!`, "turn");
+  next.fx.push({ kind: "win", playerId: next.winnerId, byRounds });
 }
 
 /* -------------------------------- auctions -------------------------------- */
@@ -561,6 +632,7 @@ function openAuction(next: GameState, tileId: string): void {
     return;
   }
   const tile = BOARD.find((t) => t.id === tileId);
+  next.fx.push({ kind: "auctionOpen", tileId });
   next.auction = { tileId, highBid: 0, highBidderId: null, currentBidderId: order[0], order, passed: [] };
   log(next, `เปิดประมูล ${tile?.name ?? tileId} — เริ่มที่ ${byId(next, order[0])?.name}`, "turn");
 }
@@ -579,6 +651,7 @@ function handleBid(state: GameState, playerId: string, amount: number): GameStat
   next.auction!.highBid = bid;
   next.auction!.highBidderId = playerId;
   log(next, `${player.name} ประมูล ฿${bid.toLocaleString()}`, "info");
+  next.fx.push({ kind: "bid", playerId, amount: bid });
   advanceAuction(next);
   return next;
 }
@@ -590,6 +663,7 @@ function handlePass(state: GameState, playerId: string): GameState {
   const player = byId(next, playerId);
   next.auction!.passed.push(playerId);
   log(next, `${player?.name ?? "ผู้เล่น"} พับประมูล`, "info");
+  next.fx.push({ kind: "pass", playerId });
   advanceAuction(next);
   return next;
 }
@@ -600,6 +674,7 @@ function advanceAuction(next: GameState): void {
   const remaining = a.order.filter((id) => !a.passed.includes(id));
   if (remaining.length === 0) {
     log(next, "ไม่มีใครเสนอราคา ทรัพย์ยังว่างอยู่", "info");
+    next.fx.push({ kind: "auctionEnd", tileId: a.tileId, winnerId: null });
     next.auction = null;
     return;
   }
@@ -630,6 +705,10 @@ function awardAuction(next: GameState): void {
     winner.properties.push(tile.id);
     next.ownership[tile.id] = winner.id;
     log(next, `${winner.name} ชนะประมูล ${tile.name} ที่ ฿${a.highBid.toLocaleString()}!`, "good");
+    next.fx.push(
+      { kind: "auctionEnd", tileId: tile.id, winnerId: winner.id },
+      { kind: "buy", playerId: winner.id, tileId: tile.id, amount: a.highBid, auction: true }
+    );
   }
   next.auction = null;
 }
@@ -656,6 +735,8 @@ function handlePropose(state: GameState, action: Extract<GameAction, { type: "pr
   if (!from || !to || from.status !== "active" || to.status !== "active") return state;
   if (!validTradeSide(state, from.id, action.offerProps)) return state;
   if (!validTradeSide(state, to.id, action.requestProps)) return state;
+  // A NaN/Infinity amount would slip past the cash guards and poison both wallets.
+  if (!Number.isFinite(action.offerCash) || !Number.isFinite(action.requestCash)) return state;
   const offerCash = Math.max(0, Math.round(action.offerCash));
   const requestCash = Math.max(0, Math.round(action.requestCash));
   if (from.money < offerCash) return state;
@@ -677,6 +758,7 @@ function handlePropose(state: GameState, action: Extract<GameAction, { type: "pr
     requestCash
   };
   log(next, `${from.name} ยื่นข้อเสนอแลกเปลี่ยนให้ ${to.name}`, "turn");
+  next.fx.push({ kind: "offer", fromId: from.id, toId: to.id });
   return next;
 }
 
@@ -684,7 +766,10 @@ function handleRespond(state: GameState, playerId: string, accept: boolean): Gam
   const t = state.trade;
   if (!t || t.toId !== playerId) return state;
   const next = clone(state);
+  const close = (accepted: boolean) =>
+    next.fx.push({ kind: "tradeEnd", fromId: t.fromId, toId: t.toId, accepted });
   if (!accept) {
+    close(false);
     log(next, `${byId(next, t.toId)?.name ?? "ผู้เล่น"} ปฏิเสธข้อเสนอ`, "bad");
     next.trade = null;
     return next;
@@ -700,6 +785,7 @@ function handleRespond(state: GameState, playerId: string, accept: boolean): Gam
     to.money < t.requestCash
   ) {
     log(next, "ข้อเสนอใช้ไม่ได้แล้ว — ยกเลิก", "info");
+    close(false);
     next.trade = null;
     return next;
   }
@@ -708,6 +794,7 @@ function handleRespond(state: GameState, playerId: string, accept: boolean): Gam
   from.money += t.requestCash - t.offerCash;
   to.money += t.offerCash - t.requestCash;
   log(next, `${from.name} ↔ ${to.name} แลกเปลี่ยนสำเร็จ!`, "good");
+  close(true);
   next.trade = null;
   return next;
 }
@@ -721,8 +808,18 @@ function transferProp(next: GameState, tileId: string, fromP: Player, toP: Playe
 /* ----------------------------- money helpers ----------------------------- */
 
 /** Charge `player` `amount`, paying `creditorId` (or the bank when null). Handles bankruptcy. */
-function charge(next: GameState, player: Player, amount: number, creditorId: string | null): void {
+function charge(
+  next: GameState,
+  player: Player,
+  amount: number,
+  creditorId: string | null,
+  reason: Extract<GameFx, { kind: "pay" }>["reason"],
+  tileId?: string
+): void {
   if (amount <= 0) return;
+  // What actually changes hands: the debt, or whatever cash is left of it.
+  const paid = Math.min(player.money, amount);
+  if (paid > 0) next.fx.push({ kind: "pay", from: player.id, to: creditorId, amount: paid, reason, tileId });
   if (player.money >= amount) {
     player.money -= amount;
     if (creditorId) {
@@ -740,6 +837,7 @@ function charge(next: GameState, player: Player, amount: number, creditorId: str
 
 function bankrupt(next: GameState, player: Player, creditor: Player | null): void {
   log(next, `💥 ${player.name} ล้มละลาย!`, "bad");
+  next.fx.push({ kind: "bankrupt", playerId: player.id, creditorId: creditor?.id ?? null });
   for (const tileId of [...player.properties]) {
     if (creditor) {
       // Buildings are sold back to the bank at half price and the cash goes to
@@ -809,6 +907,7 @@ function membersOf(group: GroupId): OwnableTile[] {
 /* ----------------------------- misc helpers ------------------------------ */
 
 function sendToJail(next: GameState, player: Player): void {
+  next.fx.push({ kind: "move", playerId: player.id, from: player.position, to: JAIL_INDEX, mode: "jail" });
   player.position = JAIL_INDEX;
   player.inJail = true;
   player.jailTurns = 0;
@@ -835,12 +934,21 @@ function salary(): number {
   return startTile.kind === "start" ? startTile.salary : 2000;
 }
 
+function paySalary(next: GameState, player: Player): void {
+  player.money += salary();
+  log(next, `${player.name} ผ่านช่องเงินเดือน +฿${salary().toLocaleString()}`, "good");
+  next.fx.push({ kind: "pay", from: null, to: player.id, amount: salary(), reason: "salary" });
+}
+
 function finalizeRoll(next: GameState): GameState {
+  // A roll is the only thing that can bankrupt anyone, so this is where the
+  // last opponent falls. Don't make the winner press "end turn" to win.
+  finishIfDecided(next);
   return next;
 }
 
 function log(state: GameState, message: string, tone: GameEvent["tone"]): void {
-  state.events = [{ id: cryptoId(), message, tone }, ...state.events].slice(0, 10);
+  state.events = [{ id: cryptoId(), message, tone }, ...state.events].slice(0, 12);
 }
 
 function cryptoId(): string {

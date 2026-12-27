@@ -281,3 +281,99 @@ describe("เศรษฐีสยาม board rules", () => {
     expect(afterRoll.players[0].inJail).toBe(true);
   });
 });
+
+describe("effect script (fx) for the TV", () => {
+  const kinds = (s: GameState) => s.fx.map((f) => f.kind);
+
+  it("lists what a roll did, in order, and bumps fxSeq once per action", () => {
+    const start = twoPlayerGame();
+    expect(kinds(start)).toEqual(["start", "turn"]);
+    // [2,2] → position 4 = ภาษีที่ดิน (฿1,000)
+    const rolled = reduceGameState(start, { type: "rollDice", playerId: "p1", dice: [2, 2], draw: 0 });
+    expect(rolled.fxSeq).toBe(start.fxSeq + 1);
+    expect(rolled.fx).toEqual([
+      { kind: "roll", playerId: "p1", dice: [2, 2], doubles: true },
+      { kind: "move", playerId: "p1", from: 0, to: 4, mode: "walk" },
+      { kind: "pay", from: "p1", to: null, amount: 1000, reason: "tax", tileId: "tax-land" }
+    ]);
+  });
+
+  it("does not bump fxSeq when an action is rejected", () => {
+    const start = twoPlayerGame();
+    const same = reduceGameState(start, { type: "rollDice", playerId: "p2", dice: [2, 2], draw: 0 });
+    expect(same).toBe(start);
+  });
+
+  it("scripts a card that moves the token: walk → card → fly → salary", () => {
+    let state = twoPlayerGame();
+    // [3,4] → 7 = ดวง; draw .2 → index 2 = c-home (go to start, salary)
+    state = reduceGameState(state, { type: "rollDice", playerId: "p1", dice: [3, 4], draw: 0.2 });
+    expect(kinds(state)).toEqual(["roll", "move", "card", "move", "pay"]);
+    expect(state.fx[3]).toEqual({ kind: "move", playerId: "p1", from: 7, to: 0, mode: "fly" });
+    expect(state.fx[4]).toMatchObject({ reason: "salary", to: "p1", amount: 2000 });
+  });
+
+  it("finishes the game the moment the last opponent goes bankrupt", () => {
+    let state = twoPlayerGame();
+    state.players[0].money = 300;
+    // [2,2] → ภาษีที่ดิน ฿1,000 with only ฿300 in hand
+    state = reduceGameState(state, { type: "rollDice", playerId: "p1", dice: [2, 2], draw: 0 });
+    expect(state.phase).toBe("finished");
+    expect(state.winnerId).toBe("p2");
+    expect(kinds(state)).toEqual(["roll", "move", "pay", "bankrupt", "win"]);
+    expect(state.fx[2]).toMatchObject({ amount: 300 }); // only the cash that existed
+  });
+
+  it("rejects a trade with a non-finite cash amount", () => {
+    const state = twoPlayerGame();
+    const same = reduceGameState(state, {
+      type: "proposeTrade",
+      playerId: "p1",
+      toId: "p2",
+      offerProps: [],
+      offerCash: Number.NaN,
+      requestProps: [],
+      requestCash: 100
+    });
+    expect(same).toBe(state);
+  });
+
+  it("removes a player from the lobby but never mid-game", () => {
+    let state = createInitialState("ABCDE");
+    state = reduceGameState(state, {
+      type: "addPlayer",
+      player: { id: "p1", name: "แดง", token: "🛺", color: "#ef4444", avatar: "tuktuk", isLocal: true }
+    });
+    expect(state.players[0]).toMatchObject({ isLocal: true, isBot: false, online: true });
+    expect(reduceGameState(state, { type: "removePlayer", playerId: "p1" }).players).toHaveLength(0);
+    const playing = twoPlayerGame();
+    expect(reduceGameState(playing, { type: "removePlayer", playerId: "p1" })).toBe(playing);
+  });
+
+  it("ends after the agreed number of rounds and crowns the richest by net worth", () => {
+    let state = createInitialState("ABCDE");
+    for (const id of ["p1", "p2"]) {
+      state = reduceGameState(state, {
+        type: "addPlayer",
+        player: { id, name: id, token: "", color: id, avatar: id }
+      });
+    }
+    state = reduceGameState(state, { type: "setMaxRounds", maxRounds: 2 });
+    state = reduceGameState(state, { type: "startGame" });
+    // p2 has less cash but owns land worth more than the difference
+    state.players[1].money = 14900;
+    state.players[1].properties = ["sathorn"];
+    state.ownership["sathorn"] = "p2";
+    const endTurn = (playerId: string) => {
+      state.canRoll = false;
+      state = reduceGameState(state, { type: "endTurn", playerId });
+    };
+    endTurn("p1");
+    endTurn("p2");
+    expect(state).toMatchObject({ phase: "playing", round: 2 });
+    endTurn("p1");
+    endTurn("p2");
+    expect(state).toMatchObject({ phase: "finished", winnerId: "p2" });
+    expect(state.fx).toEqual([{ kind: "win", playerId: "p2", byRounds: true }]);
+  });
+});

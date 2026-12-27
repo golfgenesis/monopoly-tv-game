@@ -76,6 +76,10 @@ export interface Player {
   avatar: string;
   /** Server-controlled AI player. */
   isBot: boolean;
+  /** Played on the TV itself with the remote (no phone). */
+  isLocal: boolean;
+  /** False while this player's phone is disconnected. Stamped by the engine. */
+  online: boolean;
   money: number;
   position: number;
   properties: string[];
@@ -115,6 +119,42 @@ export interface GameEvent {
   tone: "info" | "good" | "bad" | "turn";
 }
 
+/**
+ * What just happened, in order — the script the TV performs. Every reducer
+ * action that changes the state replaces `GameState.fx` with its own list and
+ * bumps `fxSeq`, so a client can animate each action exactly once and simply
+ * snap to the state when it missed some (reconnect).
+ */
+export type GameFx =
+  | { kind: "start" }
+  | { kind: "turn"; playerId: string }
+  | { kind: "roll"; playerId: string; dice: [number, number]; doubles: boolean }
+  | { kind: "move"; playerId: string; from: number; to: number; mode: "walk" | "fly" | "jail" }
+  | {
+      kind: "pay";
+      /** null = the bank. */
+      from: string | null;
+      to: string | null;
+      amount: number;
+      reason: "salary" | "rent" | "tax" | "card" | "bail";
+      tileId?: string;
+    }
+  | { kind: "card"; playerId: string; deck: "chance" | "community"; card: CardEffect }
+  | { kind: "buy"; playerId: string; tileId: string; amount: number; auction: boolean }
+  | { kind: "build"; playerId: string; tileId: string; level: number; amount: number }
+  | { kind: "sell"; playerId: string; tileId: string; level: number; amount: number }
+  | { kind: "mortgage"; playerId: string; tileId: string; amount: number; on: boolean }
+  | { kind: "auctionOpen"; tileId: string }
+  | { kind: "bid"; playerId: string; amount: number }
+  | { kind: "pass"; playerId: string }
+  | { kind: "auctionEnd"; tileId: string; winnerId: string | null }
+  | { kind: "offer"; fromId: string; toId: string }
+  | { kind: "tradeEnd"; fromId: string; toId: string; accepted: boolean }
+  | { kind: "jailStay"; playerId: string }
+  | { kind: "jailOut"; playerId: string; how: "doubles" | "fine" | "card" }
+  | { kind: "bankrupt"; playerId: string; creditorId: string | null }
+  | { kind: "win"; playerId: string | null; byRounds: boolean };
+
 export interface AuctionState {
   tileId: string;
   highBid: number;
@@ -144,6 +184,10 @@ export interface GameState {
   dice: [number, number] | null;
   /** Monotonic counter bumped on every processed roll — drives roll animations. */
   rollCount: number;
+  /** 1-based lap of the turn order. */
+  round: number;
+  /** The game ends after this many rounds and the richest player wins. 0 = play until one is left. */
+  maxRounds: number;
   isDoubles: boolean;
   doublesCount: number;
   canRoll: boolean;
@@ -162,7 +206,15 @@ export interface GameState {
   /** Pending trade proposal awaiting a response, if any. */
   trade: TradeState | null;
   events: GameEvent[];
+  /** Effects of the most recent action, in the order they happened. */
+  fx: GameFx[];
+  /** Monotonic counter bumped whenever an action changed the state. */
+  fxSeq: number;
   winnerId: string | null;
+  /** Epoch ms when the TV finishes performing `fx`. Stamped by the engine; phones hold prompts until then. */
+  fxUntil: number;
+  /** Presentation speed multiplier (1 = normal). Set by the host. */
+  pace: number;
   /** Epoch ms when the current turn auto-advances. Stamped by the server. */
   turnEndsAt: number | null;
   turnSeconds: number;
@@ -171,9 +223,14 @@ export interface GameState {
 export type GameAction =
   | {
       type: "addPlayer";
-      player: Pick<Player, "id" | "name" | "token" | "color" | "avatar"> & { isBot?: boolean };
+      player: Pick<Player, "id" | "name" | "token" | "color" | "avatar"> & {
+        isBot?: boolean;
+        isLocal?: boolean;
+      };
     }
   | { type: "removeBot" }
+  | { type: "removePlayer"; playerId: string }
+  | { type: "setMaxRounds"; maxRounds: number }
   | { type: "startGame" }
   | { type: "resetGame" }
   | { type: "rollDice"; playerId: string; dice: [number, number]; draw: number }

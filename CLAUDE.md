@@ -4,22 +4,27 @@ Guidance for Claude Code when working in this repo.
 
 ## What this is
 
-**เศรษฐีสยาม (Siam Setthi)** — an original 90s-Thai-style property board game. The **TV is the shared board**, each **phone is a private controller**. Built for couch play on a **TCL 75″ 4K Google TV (75Q6C)**. UI language is **Thai**.
+**เศรษฐีสยาม (Siam Setthi)** — an original 90s-Thai-style property board game. The **TV is the shared board**, each **phone (or the TV remote) is a controller**. Built for couch play on a **TCL 75″ 4K Google TV (75Q6C)**. UI language is **Thai**.
 
-It is **LAN-first**: TV + phones connect to a host computer running the server over the same Wi-Fi. (Public-internet deploy is possible — see `docs/DEPLOY.md`.)
+It is **LAN-first**. At home the **Android TV app** (`apps/androidtv`) runs everything on the TV itself, no computer needed; phones join over Wi-Fi. The Node server (`apps/server`) is the other host, for playing from a computer or over the internet (`docs/DEPLOY.md`).
 
 ## Commands
 
 ```bash
 npm install
 npm run dev      # server + tv + phone together (concurrently)
-npm test         # Vitest — game-logic tests (packages/rules)
+npm test         # Vitest — packages/rules + packages/engine
 npm run build    # typecheck + build ALL workspaces (run before declaring done)
 
 # single workspace
 npm run build --workspace @siamsetthi/tv
 npm run dev   --workspace @siamsetthi/server
+
+npm run apk                       # web build + Gradle -> release/SiamSetthi-TV.apk (gitignored)
+npm run apk:install -- <tv-ip>    # install on a TV over ADB
 ```
+
+On Windows run npm from **PowerShell**, not Git Bash at `/f/...`: the `f:`/`F:` path mix crashed `npm install` and once bundled React twice (blank page).
 
 Dev ports: TV `5173`, phone `5174`, server `4000`. This is **npm workspaces**, not pnpm (ignore the pnpm wording in `docs/superpowers/plans/`). In dev the Vite servers proxy `/socket.io` → `:4000`, so clients talk to the server **same-origin** (matching prod).
 
@@ -34,43 +39,48 @@ Dev ports: TV `5173`, phone `5174`, server `4000`. This is **npm workspaces**, n
 | Path | Package | Role |
 | --- | --- | --- |
 | `packages/rules` | `@siamsetthi/rules` | **Pure** game logic: `reduceGameState(state, action)`, 40-tile `BOARD`, card decks, types. No React/DOM/socket. |
-| `packages/shared` | `@siamsetthi/shared` | Socket.IO event type contracts. |
-| `apps/server` | `@siamsetthi/server` | Express + Socket.IO. Owns `Map<roomCode, Room>`. **Server-authoritative.** |
-| `apps/tv` | `@siamsetthi/tv` | React board screen (Vite). |
+| `packages/engine` | `@siamsetthi/engine` | `GameHub`: rooms, dice/cards, timers, bots. **Authoritative**, transport-agnostic; runs in Node and inside the TV page. |
+| `packages/shared` | `@siamsetthi/shared` | Message contracts, links (Socket.IO / WebSocket), animation timings (`pacing.ts`), characters, portraits; React pieces for both screens in `src/ui`. |
+| `apps/server` | `@siamsetthi/server` | Express + Socket.IO around `GameHub`; serves the built TV and phone pages. |
+| `apps/tv` | `@siamsetthi/tv` | 3D board (three.js, `src/world`) + React HUD (`src/hud`). |
 | `apps/phone` | `@siamsetthi/phone` | React controller (Vite). |
+| `apps/androidtv` | (Gradle, not npm) | WebView app: hosts the TV page and serves phones over HTTP/WebSocket on port 8080. |
 
-Data flow: phone/TV send a typed **action** → server runs the **reducer** → server **broadcasts the whole `GameState`** back. Clients are thin renderers.
+Data flow: phone/TV send a typed **action** → `GameHub` runs the **reducer** → it **broadcasts the whole `GameState`** back. Clients are thin renderers. The reducer lists what happened in `state.fx`; the TV `Director` performs each `fxSeq` once, and phones hold the new state until `fxUntil` so they never spoil the show.
 
 ## Rules you MUST follow
 
 1. **All game logic lives in `packages/rules`.** Never put rules in a client. Add a Vitest case in `packages/rules/test/` for every new branch. The reducer is pure (clone-then-mutate a draft, never mutate the input).
-2. **The server owns randomness (anti-cheat).** `normalizeAction` and the bot driver re-roll dice / re-draw cards server-side; client-supplied `dice`/`draw` are discarded. Don't move randomness to clients.
-3. **The board must stay exactly 40 tiles.** `apps/tv` `positionFor()` assumes an 11×11 perimeter (corners at 0/10/20/30). Changing tile count breaks board geometry.
-4. **`GameState` is one serializable object broadcast whole.** Keep new state fields serializable. `rollCount` is bumped each roll and drives TV roll animations — keep it monotonic.
-5. **Bots are normal players with `isBot: true`.** Their decisions are server-side heuristics in `decideBotAction`/`botBuildAction` (`apps/server`). The reducer does NOT know about bots. To tune behavior, edit the server, not the reducer.
-6. **Reconnect:** phone stores `{roomCode, playerId}` in `localStorage` and emits `rejoinRoom` on (re)connect. Don't break this when touching the join flow.
+2. **`GameHub` owns randomness (anti-cheat).** It rolls the dice and draws the cards; client-supplied `dice`/`draw` are discarded. The 3D dice are relabelled so the face that lands up shows its number. Don't move randomness to clients.
+3. **The board must stay exactly 40 tiles.** `apps/tv/src/world/layout.ts` places tiles around the perimeter (corners at 0/10/20/30). Changing tile count breaks board geometry.
+4. **`GameState` is one serializable object broadcast whole.** Keep new state fields serializable. `rollCount` and `fxSeq` must stay monotonic; `fxSeq` drives the TV animations.
+5. **Bots are normal players with `isBot: true`.** Their decisions are heuristics in `packages/engine/src/bots.ts`. The reducer does NOT know about bots. To tune behavior, edit that file, not the reducer.
+6. **Reconnect:** phone stores `{roomCode, playerId, seatKey}` in `localStorage` and emits `rejoinRoom` on (re)connect. Don't break this when touching the join flow.
 
 ## TV rendering notes (`apps/tv`)
 
-- The whole UI is authored on a **fixed 1920×1080 `.tv-stage`** that is `transform: scale()`d to fill the screen (`useStageScale`). Prefer **px** sizing inside the stage; `vw`/`vh` resolve against the real viewport, not the stage, so avoid them for layout that must scale with the board.
-- Tokens are an absolute overlay (`TokenLayer`) measured from real tile DOM (`offsetLeft/offsetTop`, scale-independent). Re-measure on `posKey` / dock resize.
-- Settings (`sound`/`motion`/`zoom`) persist in `localStorage`; `[data-motion="off"]` disables animations. Sound is synth Web Audio (no asset files) and needs a first user gesture to unlock.
+- The whole UI is authored on a **fixed 1920×1080 `.stage`** that is `transform: scale()`d to fill the screen (`useStageScale`). The 3D canvas sits behind it at full screen size. Prefer **px** sizing inside the stage; `vw`/`vh` resolve against the real viewport, not the stage, so avoid them for layout that must scale with the board.
+- Animation lengths live in `packages/shared/src/pacing.ts` (`BEAT`) only: the TV, bots and timers all read them.
+- Graphics tiers `lite/balanced/high/ultra` (`world/quality.ts`); the Android app starts on `balanced` and a governor scales down when frames are slow. Check new effects on `lite` too.
+- Everything clickable must be a `<button>` reachable with the remote (`hud/remote.ts`, `data-autofocus`, `data-scope`).
+- Build target is `chrome87`: old TV WebViews. Portraits in `packages/shared/art` are rendered from the 3D models by `art.html`; re-render after changing a model.
+- Settings persist in `localStorage`. Sound is synth Web Audio (no asset files) and needs a first user gesture to unlock.
 
 ## Env vars (build-time, both frontends read them)
 
-- `VITE_SERVER_URL` — Socket.IO server origin. Default: `http://<page-host>:4000` (LAN).
-- `VITE_PHONE_URL` — (TV only) phone app origin used for the QR/join link. Default: `http://<tv-host>:5174` (LAN).
+- `VITE_SERVER_URL` — Socket.IO server origin. Default: the page's own origin.
+- `VITE_PHONE_URL` — (TV only) phone app address used for the QR/join link. Default: `/phone` on the TV's origin (`:5174` in dev).
 
 ## Gotchas
 
 - `node_modules/@siamsetthi/*` and `apps/*/dist` are **tracked in git** from the initial commit; source edits show as changes there via workspace symlinks. Don't be alarmed; don't reorganize git history unless asked.
 - Don't commit or push unless the user asks.
-- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright smoke run (Chromium is installed) — see the pattern referenced in `docs/ARCHITECTURE.md`.
+- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright run. Scripts are in `~/.claude/tools/playwright/scripts/monopoly-tv-game/`: `party.mjs` (TV + 2 phones), `soak.mjs` (dice vs engine), `screens.mjs`, `recover.mjs`, `artretry.mjs`; `apk.mjs`/`remote.mjs`/`release.mjs` need an Android emulator.
 
 ## Docs
 
 - `README.md` — overview + quick start
-- `docs/SETUP-TCL-GOOGLE-TV.md` — running on the TCL 75Q6C, bots, second-TV (Sony) perf
+- `docs/SETUP-TCL-GOOGLE-TV.md` — installing the TV app, playing from a computer, settings, troubleshooting
 - `docs/GAMEPLAY.md` — full rules + price/rent tables
 - `docs/ARCHITECTURE.md` — internals + how to extend
 - `docs/DEPLOY.md` — LAN vs public deploy (Cloudflare Pages frontends + Node server host)

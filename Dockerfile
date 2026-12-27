@@ -9,6 +9,7 @@ COPY apps/phone/package.json apps/phone/
 COPY apps/server/package.json apps/server/
 COPY packages/rules/package.json packages/rules/
 COPY packages/shared/package.json packages/shared/
+COPY packages/engine/package.json packages/engine/
 RUN npm install
 
 # Bring in the source and build both static frontends (server runs via tsx).

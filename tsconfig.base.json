@@ -12,8 +12,15 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "paths": {
-      "@siamsetthi/rules": ["./packages/rules/src/index.ts"],
-      "@siamsetthi/shared": ["./packages/shared/src/index.ts"]
+      "@siamsetthi/rules": [
+        "./packages/rules/src/index.ts"
+      ],
+      "@siamsetthi/shared": [
+        "./packages/shared/src/index.ts"
+      ],
+      "@siamsetthi/engine": [
+        "./packages/engine/src/index.ts"
+      ]
     }
   }
 }

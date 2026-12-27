@@ -1,0 +1,5 @@
+.gradle/
+build/
+local.properties
+# Built web apps, copied in by the "webAssets" task.
+app/src/main/assets/

@@ -1,0 +1,45 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "com.siamsetthi.tv"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.siamsetthi.tv"
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Installed at home over ADB, not published: the machine's debug key is enough.
+            signingConfig signingConfigs.debug
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation "org.nanohttpd:nanohttpd-websocket:2.3.1"
+}
+
+// The game itself is the same TV and phone build the Node server hosts.
+def web = rootProject.file("..")
+tasks.register("webAssets", Sync) {
+    from(new File(web, "tv/dist")) { into "tv"; exclude "art.html" }
+    from(new File(web, "phone/dist")) { into "phone" }
+    into file("src/main/assets")
+    doFirst {
+        ["tv", "phone"].each {
+            if (!new File(web, "$it/dist/index.html").exists()) throw new GradleException("apps/$it/dist is missing: run `npm run build` first")
+        }
+    }
+}
+preBuild.dependsOn "webAssets"
