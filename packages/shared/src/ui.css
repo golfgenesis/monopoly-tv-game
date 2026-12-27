@@ -1,22 +1,17 @@
-/* Look shared by the TV and the phone: colours, the "ย่อมุม" stepped corner, faces, money and title deeds. */
+/* Look shared by the TV and the phone: colours, faces, money and title deeds. */
 :root {
-  --ink: #fff3dc;
-  --dim: #d3b3a6;
-  --lacquer: #2b0f22;
-  --lacquer-2: #451a33;
-  --gold: #ffc04a;
-  --gold-deep: #b9771f;
-  --go: #ffb627;
-  --good: #7fe3a1;
-  --bad: #ff8a78;
-  --step: 9px;
-  --yo: polygon(
-    0 calc(var(--step) * 2), var(--step) calc(var(--step) * 2), var(--step) var(--step), calc(var(--step) * 2) var(--step), calc(var(--step) * 2) 0,
-    calc(100% - var(--step) * 2) 0, calc(100% - var(--step) * 2) var(--step), calc(100% - var(--step)) var(--step), calc(100% - var(--step)) calc(var(--step) * 2), 100% calc(var(--step) * 2),
-    100% calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step) * 2), calc(100% - var(--step)) calc(100% - var(--step)), calc(100% - var(--step) * 2) calc(100% - var(--step)), calc(100% - var(--step) * 2) 100%,
-    calc(var(--step) * 2) 100%, calc(var(--step) * 2) calc(100% - var(--step)), var(--step) calc(100% - var(--step)), var(--step) calc(100% - var(--step) * 2), 0 calc(100% - var(--step) * 2)
-  );
-  font-family: "Mitr", "Noto Sans Thai", sans-serif;
+  --ink: #17203f;
+  --soft: #5d6787;
+  --line: #dde2ee;
+  --mist: #edf0f7;
+  --paper: #ffffff;
+  --night: #121a38;
+  --night-2: #1e2951;
+  --night-3: #33406e;
+  --sun: #ffc53d;
+  --good: #0b8a55;
+  --bad: #d92d3a;
+  font-family: "LINE Seed Sans TH", "Noto Sans Thai", sans-serif;
   color: var(--ink);
 }
 
@@ -26,28 +21,23 @@ em { font-style: normal; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus { outline: none; }
 
-.face {
-  flex: none; display: inline-grid; place-items: center; border-radius: 50%; overflow: hidden;
-  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--c) 60%, #fff), var(--c) 70%);
-  box-shadow: 0 0 0 3px #ffe2a1, 0 0 0 5px #6d3b10;
-}
-.face .art { width: 92%; }
-.money { font-weight: 600; font-variant-numeric: tabular-nums; transition: color .3s; }
+.face { flex: none; display: inline-grid; place-items: center; border-radius: 32%; overflow: hidden; background: var(--c); }
+.face .art { width: 90%; }
+.money { font-weight: 800; font-variant-numeric: tabular-nums; }
 .money.up { color: var(--good); }
 .money.down { color: var(--bad); }
 
 /* Title deed: sizes are in em, so each app sets one font-size. */
-.deed { --step: .38em; position: relative; isolation: isolate; padding: .35em .35em .7em; text-align: center; color: #3a1020; }
-.deed::before, .deed::after { content: ""; position: absolute; inset: 0; clip-path: var(--yo); z-index: -2; background: linear-gradient(180deg, #f3c25d, #8f5716 60%, #d79a3a); }
-.deed::after { inset: 2px; z-index: -1; background: linear-gradient(180deg, #fff8e6, #f3dfb9); }
-.deed header { background: var(--c); clip-path: var(--yo); padding: .52em .45em; color: #fff; text-shadow: 0 1px 3px #0009, 0 0 1px #000; display: grid; line-height: 1.2; }
-.deed header strong { font-size: 1.48em; font-weight: 600; }
-.deed header small { font-size: .91em; }
-.deed .art { width: 9.1em; height: 8.3em; object-fit: contain; margin: .17em auto -.17em; display: block; }
-.deed .price b { font-size: 1.48em; font-weight: 600; color: #a2231f; }
-.deed ul { padding: .35em .95em 0; }
-.deed li { display: flex; justify-content: space-between; padding: .04em .43em; }
-.deed li b { font-weight: 500; font-variant-numeric: tabular-nums; }
-.deed li.on { background: #a2231f; color: #fff; }
-.deed footer { font-size: .91em; margin-top: .38em; color: #7b4a35; }
-.deed.compact .art { height: 6.5em; }
+.deed { display: grid; }
+.deed .pic { display: grid; place-items: center; background: var(--c); border-radius: 1em; min-height: 0; }
+.deed .pic .art { width: 11em; height: 11em; object-fit: contain; }
+.deed .info { min-width: 0; }
+.deed .info > small { font-weight: 700; color: var(--soft); }
+.deed .info > strong { display: block; font-size: 2em; line-height: 1.25; font-weight: 900; }
+.deed .price { display: block; font-size: 1.5em; line-height: 1.3; font-weight: 800; }
+.deed ul { margin-top: .5em; }
+.deed li { display: flex; justify-content: space-between; padding: .18em .7em; border-radius: .5em; color: var(--soft); }
+.deed li b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.deed li:nth-child(odd) { background: var(--mist); }
+.deed li.on { background: var(--sun); color: var(--ink); font-weight: 700; }
+.deed footer { margin-top: .5em; padding: 0 .7em; font-size: .9em; color: var(--soft); }

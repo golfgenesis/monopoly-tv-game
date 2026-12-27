@@ -42,7 +42,7 @@ Dev ports: TV `5173`, phone `5174`, server `4000`. This is **npm workspaces**, n
 | `packages/engine` | `@siamsetthi/engine` | `GameHub`: rooms, dice/cards, timers, bots. **Authoritative**, transport-agnostic; runs in Node and inside the TV page. |
 | `packages/shared` | `@siamsetthi/shared` | Message contracts, links (Socket.IO / WebSocket), animation timings (`pacing.ts`), characters, portraits; React pieces for both screens in `src/ui`. |
 | `apps/server` | `@siamsetthi/server` | Express + Socket.IO around `GameHub`; serves the built TV and phone pages. |
-| `apps/tv` | `@siamsetthi/tv` | 3D board (three.js, `src/world`) + React HUD (`src/hud`). |
+| `apps/tv` | `@siamsetthi/tv` | Pre-rendered board picture + live 3D pieces (three.js, `src/world`), React HUD (`src/hud`), picture renderer (`bake.html`, `src/bake`). |
 | `apps/phone` | `@siamsetthi/phone` | React controller (Vite). |
 | `apps/androidtv` | (Gradle, not npm) | WebView app: hosts the TV page and serves phones over HTTP/WebSocket on port 8080. |
 
@@ -59,11 +59,14 @@ Data flow: phone/TV send a typed **action** → `GameHub` runs the **reducer** �
 
 ## TV rendering notes (`apps/tv`)
 
-- The whole UI is authored on a **fixed 1920×1080 `.stage`** that is `transform: scale()`d to fill the screen (`useStageScale`). The 3D canvas sits behind it at full screen size. Prefer **px** sizing inside the stage; `vw`/`vh` resolve against the real viewport, not the stage, so avoid them for layout that must scale with the board.
+- The whole UI is authored on a **fixed 1920×1080 `.stage`** that is `transform: scale()`d to fill the screen (`useStageScale`). The stage is a 320 px player rail on the left and the 1600×1080 board canvas on the right, which is always sized to real screen pixels. Prefer **px** sizing inside the stage; `vw`/`vh` resolve against the real viewport, not the stage, so avoid them for layout that must scale with the board.
 - Animation lengths live in `packages/shared/src/pacing.ts` (`BEAT`) only: the TV, bots and timers all read them.
-- Graphics tiers `lite/balanced/high/ultra` (`world/quality.ts`); the Android app starts on `balanced` and a governor scales down when frames are slow. Check new effects on `lite` too.
+- **The board and city are a picture** (`world/board.webp`), not live 3D: the home TV (Mali-G52, 1.39 GHz A73) managed only ~10 fps drawing the city live. Only things that move are drawn per frame. Keep it that way: no shadow maps, no post-processing, no full-screen passes. If a TV still can't hold ~38 fps, `World.pace` lowers the canvas resolution by itself.
+- After changing tiles, prices, names, landmarks or `world/layout.ts`, re-render: `npm run dev --workspace @siamsetthi/tv`, then `node ~/.claude/tools/playwright/scripts/monopoly-tv-game/bake.mjs <outDir> --samples=256 --save`. It writes `board.webp` and the portraits in `packages/shared/art`.
+- The camera looks straight down through a shifted lens (`world/lens.ts`): the ground is undistorted (1 unit = 100 px at 1080p) and models are scaled by `SQUASH` in y and z.
+- HUD animation: `transform` and `opacity` only. No `backdrop-filter`, animated shadows or filters.
 - Everything clickable must be a `<button>` reachable with the remote (`hud/remote.ts`, `data-autofocus`, `data-scope`).
-- Build target is `chrome87`: old TV WebViews. Portraits in `packages/shared/art` are rendered from the 3D models by `art.html`; re-render after changing a model.
+- Build target is `chrome87`: old TV WebViews.
 - Settings persist in `localStorage`. Sound is synth Web Audio (no asset files) and needs a first user gesture to unlock.
 
 ## Env vars (build-time, both frontends read them)
@@ -75,7 +78,7 @@ Data flow: phone/TV send a typed **action** → `GameHub` runs the **reducer** �
 
 - `node_modules/@siamsetthi/*` and `apps/*/dist` are **tracked in git** from the initial commit; source edits show as changes there via workspace symlinks. Don't be alarmed; don't reorganize git history unless asked.
 - Don't commit or push unless the user asks.
-- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright run. Scripts are in `~/.claude/tools/playwright/scripts/monopoly-tv-game/`: `party.mjs` (TV + 2 phones), `soak.mjs` (dice vs engine), `screens.mjs`, `recover.mjs`, `artretry.mjs`; `apk.mjs`/`remote.mjs`/`release.mjs` need an Android emulator.
+- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright run. Scripts are in `~/.claude/tools/playwright/scripts/monopoly-tv-game/`: `party.mjs` (TV + 2 phones), `soak.mjs` (dice vs engine), `film.mjs` (a photo of each effect), `screens.mjs`, `recover.mjs`, `artretry.mjs`; `apk.mjs`/`remote.mjs`/`release.mjs` need an Android emulator.
 
 ## Docs
 

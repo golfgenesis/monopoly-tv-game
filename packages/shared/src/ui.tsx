@@ -25,7 +25,7 @@ export function Art({ name, className }: { name: string; className?: string }) {
   return <img key={tries} className={`art ${className ?? ""}`} src={ART[key]} alt="" style={failed ? { visibility: "hidden" } : undefined} onError={() => setFailed(true)} />;
 }
 
-/** Fetch every picture now (about 440 KB), so none is missing later. */
+/** Fetch every picture now (about 600 KB), so none is missing later. */
 export function preloadArt() {
   for (const url of Object.values(ART)) new Image().src = url;
 }
@@ -65,7 +65,7 @@ export function Face({ player, size = 84 }: { player: Pick<Player, "avatar" | "c
   );
 }
 
-const LEVELS = ["ที่ดินเปล่า", "บ้าน 1 หลัง", "บ้าน 2 หลัง", "บ้าน 3 หลัง", "บ้าน 4 หลัง", "โรงแรม"];
+const LEVELS = ["ค่าเช่าที่ดินเปล่า", "บ้าน 1 หลัง", "บ้าน 2 หลัง", "บ้าน 3 หลัง", "บ้าน 4 หลัง", "โรงแรม"];
 
 /** Title deed with the full rent ladder; the row that applies now is lit. */
 export function Deed({ tile, state, compact }: { tile: OwnableTile; state: GameState; compact?: boolean }) {
@@ -81,25 +81,25 @@ export function Deed({ tile, state, compact }: { tile: OwnableTile; state: GameS
   const active = tile.kind === "property" ? level : tile.rent.indexOf(currentRent(state, tile));
   return (
     <div className={`deed ${compact ? "compact" : ""}`} style={{ ["--c" as string]: group.color }}>
-      <header>
+      <div className="pic">
+        <Art name={tile.id} />
+      </div>
+      <div className="info">
         <small>{group.name}</small>
         <strong>{tile.name}</strong>
-      </header>
-      <Art name={tile.id} />
-      <p className="price">
-        ราคา <b>{baht(tile.price)}</b>
-      </p>
-      {compact ? null : (
-        <ul>
-          {rows.map(([label, value], i) => (
-            <li key={label} className={owned && i === active ? "on" : ""}>
-              <span>{label}</span>
-              <b>{value}</b>
-            </li>
-          ))}
-        </ul>
-      )}
-      {tile.kind === "property" && !compact ? <footer>ค่าสร้างหลังละ {baht(tile.houseCost)}</footer> : null}
+        <b className="price">{baht(tile.price)}</b>
+        {compact ? null : (
+          <ul>
+            {rows.map(([label, value], i) => (
+              <li key={label} className={owned && i === active ? "on" : ""}>
+                <span>{label}</span>
+                <b>{value}</b>
+              </li>
+            ))}
+          </ul>
+        )}
+        {tile.kind === "property" && !compact ? <footer>ถือครบสี ค่าเช่าที่ดินเปล่า ×2 · ค่าสร้างหลังละ {baht(tile.houseCost)}</footer> : null}
+      </div>
     </div>
   );
 }

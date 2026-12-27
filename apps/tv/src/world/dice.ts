@@ -1,9 +1,13 @@
 import * as CANNON from "cannon-es";
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
-import { PLAZA } from "./city";
+import { GROUND, PLAZA, SQUASH } from "./layout";
+import { shadowMesh } from "./shadow";
+import { ease } from "./tween";
 
-const SIZE = 0.5;
+const SIZE = 0.66;
+/** Radius of the ring that keeps the dice on the plaza. */
+const REACH = 1.42;
 const STEP = 1 / 60;
 
 /** Which local axis carries each number (opposite faces add up to seven). */
@@ -47,7 +51,7 @@ function simulate(): Throw {
   fixed(new CANNON.Plane(), 0, 0, 0, 0, -Math.PI / 2);
   for (let i = 0; i < 10; i += 1) {
     const a = (i / 10) * Math.PI * 2;
-    const r = PLAZA.r - 0.15;
+    const r = REACH;
     fixed(new CANNON.Plane(), Math.cos(a) * r, 0, Math.sin(a) * r, -a - Math.PI / 2);
   }
   const shape = new CANNON.Box(new CANNON.Vec3(SIZE / 2, SIZE / 2, SIZE / 2));
@@ -56,8 +60,8 @@ function simulate(): Throw {
   const bodies = [0, 1].map((i) => {
     const body = new CANNON.Body({ mass: 1, shape, linearDamping: 0.12, angularDamping: 0.16 });
     const spin = () => (Math.random() - 0.5) * 34;
-    body.position.set(1.15 - i * 0.75, 2.5 + i * 0.45, 1.25);
-    body.velocity.set(-3.4 - Math.random() * 1.4, -1.5, -3.2 - Math.random() * 1.6);
+    body.position.set(0.95 - i * 0.85, 2.9 + i * 0.5, 0.95);
+    body.velocity.set(-2.6 - Math.random() * 1.4, -1.5, -2.6 - Math.random() * 1.6);
     body.angularVelocity.set(spin(), spin(), spin());
     body.quaternion.setFromEuler(Math.random() * 6, Math.random() * 6, Math.random() * 6);
     body.addEventListener("collide", (e: { contact: CANNON.ContactEquation }) => {
@@ -102,8 +106,8 @@ function goodThrow(): Throw {
   return last;
 }
 
-function diceTexture(paper: string, pip: string): THREE.Texture {
-  const cell = 128;
+function diceTexture(paper: string, pip: string, one: string): THREE.Texture {
+  const cell = 192;
   const canvas = document.createElement("canvas");
   canvas.width = cell * 3;
   canvas.height = cell * 2;
@@ -117,7 +121,7 @@ function diceTexture(paper: string, pip: string): THREE.Texture {
     for (const [px, py] of PIPS[value]) {
       g.beginPath();
       g.arc(x + cell / 2 + px * cell * 0.27, y + cell / 2 + py * cell * 0.27, value === 1 ? cell * 0.17 : cell * 0.105, 0, Math.PI * 2);
-      g.fillStyle = value === 1 ? "#ffe14a" : pip;
+      g.fillStyle = value === 1 ? one : pip;
       g.fill();
     }
   });
@@ -128,7 +132,7 @@ function diceTexture(paper: string, pip: string): THREE.Texture {
 }
 
 function diceGeometry(): THREE.BufferGeometry {
-  const geometry = new RoundedBoxGeometry(SIZE, SIZE, SIZE, 3, 0.075);
+  const geometry = new RoundedBoxGeometry(SIZE, SIZE, SIZE, 4, 0.11);
   const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
   for (const { start, count, materialIndex = 0 } of geometry.groups) {
     for (let i = start; i < start + count; i += 1) {
@@ -143,23 +147,26 @@ function diceGeometry(): THREE.BufferGeometry {
 export class Dice {
   readonly group = new THREE.Group();
   private meshes: THREE.Mesh[];
+  private shadows = [shadowMesh(0.6), shadowMesh(0.6)];
   private next: Throw | null = null;
 
-  constructor(rich: boolean) {
+  constructor(environment: THREE.Texture) {
     const geometry = diceGeometry();
     this.meshes = [
-      ["#c9162b", "#ffffff"],
-      ["#fff6e2", "#8f1222"]
-    ].map(([paper, pip]) => {
-      const map = diceTexture(paper, pip);
-      const material = rich ? new THREE.MeshStandardMaterial({ map, roughness: 0.22, envMapIntensity: 1.1 }) : new THREE.MeshLambertMaterial({ map });
+      ["#ff4757", "#ffffff", "#ffe270"],
+      ["#ffffff", "#17203f", "#ff4757"]
+    ].map(([paper, pip, one]) => {
+      const map = diceTexture(paper, pip, one);
+      const material = new THREE.MeshStandardMaterial({ map, roughness: 0.24, envMap: environment, envMapIntensity: 0.55 });
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.castShadow = true;
       mesh.visible = false;
       this.group.add(mesh);
       return mesh;
     });
-    this.group.position.set(PLAZA.x, PLAZA.y, PLAZA.z);
+    this.group.add(...this.shadows);
+    this.group.position.set(PLAZA.x, GROUND, PLAZA.z + 0.05);
+    this.group.scale.set(1, SQUASH, SQUASH);
+    this.hide();
   }
 
   /** Work out the next throw ahead of time, while nothing is moving. */
@@ -177,7 +184,19 @@ export class Dice {
     });
     const last = frames[0].length - 1;
     let played = 0;
-    return (t) => {
+    // Once they stop, slide the dice side by side and square to the room, so the roll reads at a glance.
+    const order = frames[0][last].p.x <= frames[1][last].p.x ? [-1, 1] : [1, -1];
+    const tidy = frames.map((track, i) => {
+      const q = track[last].q.clone().multiply(relabel[i]);
+      const level = new THREE.Quaternion().setFromUnitVectors(AXIS[values[i]].clone().applyQuaternion(q), new THREE.Vector3(0, 1, 0)).multiply(q);
+      const flat = Object.values(AXIS).map((a) => a.clone().applyQuaternion(level)).find((a) => Math.abs(a.y) < 0.5)!;
+      const a = Math.atan2(-flat.z, flat.x);
+      const square = Math.round(a / (Math.PI / 2)) * (Math.PI / 2) - a;
+      return { p: new THREE.Vector3(order[i] * 0.52, SIZE / 2, 0.1), q: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), square).multiply(level) };
+    });
+    const STOP = 0.86;
+    return (whole) => {
+      const t = Math.min(1, whole / STOP);
       const at = t * last;
       const a = Math.floor(at);
       const b = Math.min(last, a + 1);
@@ -185,9 +204,15 @@ export class Dice {
         mesh.visible = true;
         mesh.position.lerpVectors(frames[i][a].p, frames[i][b].p, at - a);
         mesh.quaternion.slerpQuaternions(frames[i][a].q, frames[i][b].q, at - a).multiply(relabel[i]);
+        if (whole > STOP) {
+          const k = ease.inOut((whole - STOP) / (1 - STOP));
+          mesh.position.lerp(tidy[i].p, k);
+          mesh.quaternion.slerp(tidy[i].q, k);
+        }
+        this.cast(i);
       });
       while (played < hits.length && hits[played].frame <= at) {
-        onHit(hits[played].at.clone().add(this.group.position), hits[played].force);
+        onHit(this.toBoard(hits[played].at), hits[played].force);
         played += 1;
       }
     };
@@ -201,11 +226,29 @@ export class Dice {
     });
   }
 
+  private toBoard(p: THREE.Vector3): THREE.Vector3 {
+    return p.clone().multiply(this.group.scale).add(this.group.position);
+  }
+
+  private cast(i: number): void {
+    const { x, y, z } = this.meshes[i].position;
+    const lift = Math.max(0, y - SIZE / 2);
+    this.shadows[i].visible = true;
+    this.shadows[i].position.set(x + 0.16 + lift * 0.4, 0.012, z - 0.04 - lift * 0.2);
+    this.shadows[i].scale.set(SIZE * 1.75 * (1 + lift * 0.35), 1, SIZE * 1.5 * (1 + lift * 0.35));
+    this.shadows[i].material.opacity = 0.75 / (1 + lift);
+  }
+
+  /** Middle of the two dice, on the board. */
   center(): THREE.Vector3 {
-    return this.meshes[0].position.clone().add(this.meshes[1].position).multiplyScalar(0.5).add(this.group.position);
+    return this.toBoard(this.meshes[0].position.clone().add(this.meshes[1].position).multiplyScalar(0.5));
+  }
+
+  get shown(): boolean {
+    return this.meshes.some((mesh) => mesh.visible);
   }
 
   hide(): void {
-    for (const mesh of this.meshes) mesh.visible = false;
+    for (const mesh of [...this.meshes, ...this.shadows]) mesh.visible = false;
   }
 }

@@ -1,10 +1,11 @@
 import * as THREE from "three";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /**
  * A tiny modelling kit. Everything in the world is built from primitives in code
- * — no model files to download, so the game works with no internet — and merged
- * per surface, so a whole city costs a handful of draw calls on the TV's GPU.
+ * — no model files to download — and merged per surface, so a whole model costs
+ * a handful of draw calls on the TV's GPU.
  */
 export type Surface = "matte" | "gold" | "glass" | "glow";
 
@@ -32,15 +33,18 @@ export class Kit {
   private parts: Record<Surface, THREE.BufferGeometry[]> = { matte: [], gold: [], glass: [], glow: [] };
   private frame = new THREE.Matrix4();
 
+  /** `soft` rounds the edges of boxes, like moulded toys. `shade` is how dark the foot of a solid gets (0 when real shadows are baked). */
+  constructor(private o: { soft?: boolean; shade?: number } = {}) {}
+
   /** Everything added inside `build` is placed relative to this spot. `y` is always the base of a part. */
-  at(x: number, y: number, z: number, build: () => void, o: { ry?: number; s?: number; sy?: number } = {}): this {
+  at(x: number, y: number, z: number, build: () => void, o: { ry?: number; s?: number; sy?: number; sz?: number } = {}): this {
     const outer = this.frame.clone();
     const s = o.s ?? 1;
     this.frame.multiply(
       new THREE.Matrix4().compose(
         new THREE.Vector3(x, y, z),
         new THREE.Quaternion().setFromEuler(new THREE.Euler(0, o.ry ?? 0, 0)),
-        new THREE.Vector3(s, s * (o.sy ?? 1), s)
+        new THREE.Vector3(s, s * (o.sy ?? 1), s * (o.sz ?? 1))
       )
     );
     build();
@@ -49,7 +53,9 @@ export class Kit {
   }
 
   box(color: THREE.ColorRepresentation, x: number, y: number, z: number, w: number, h: number, d: number, o: PartOptions = {}): this {
-    return this.add(new THREE.BoxGeometry(w, h, d).translate(0, h / 2, 0), color, x, y, z, o);
+    const thin = Math.min(w, h, d);
+    const geometry = this.o.soft && thin > 0.03 ? new RoundedBoxGeometry(w, h, d, 2, Math.min(0.03, thin * 0.22)) : new THREE.BoxGeometry(w, h, d);
+    return this.add(geometry.translate(0, h / 2, 0), color, x, y, z, o);
   }
   cyl(color: THREE.ColorRepresentation, x: number, y: number, z: number, r: number, h: number, o: PartOptions = {}): this {
     return this.add(new THREE.CylinderGeometry(o.r2 ?? r, r, h, o.seg ?? 12).translate(0, h / 2, 0), color, x, y, z, o);
@@ -131,7 +137,7 @@ export class Kit {
     const colors = new Float32Array(position.count * 3);
     for (let i = 0; i < position.count; i += 1) {
       const up = max.y > min.y ? (position.getY(i) - min.y) / (max.y - min.y) : 1;
-      const shade = surface === "glow" ? 1 - (o.fade ?? 0) * up : 0.74 + 0.26 * up;
+      const shade = surface === "glow" ? 1 - (o.fade ?? 0) * up : 1 - (this.o.shade ?? 0.26) * (1 - up);
       colors.set([base.r * shade, base.g * shade, base.b * shade], i * 3);
     }
     flat.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -162,17 +168,14 @@ export class Kit {
 
 export type Materials = Record<Surface, THREE.Material>;
 
-/** `rich` uses physically-based shading with environment reflections; otherwise a cheap lit model. */
-export function createMaterials(rich: boolean): Materials {
+/** Live models cover few pixels, so they can afford proper reflections even on a TV. */
+export function createMaterials(environment: THREE.Texture): Materials {
+  const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, envMap: environment, ...o });
   return {
-    matte: rich
-      ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0, envMapIntensity: 0.55 })
-      : new THREE.MeshLambertMaterial({ vertexColors: true }),
-    gold: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.62, envMapIntensity: 1.6 }),
-    glass: rich
-      ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.65, envMapIntensity: 1.25 })
-      : new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: "#ffb77a" }),
-    glow: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide })
+    matte: std({ roughness: 0.5, envMapIntensity: 0.3 }),
+    gold: std({ roughness: 0.28, metalness: 0.7, envMapIntensity: 1.2 }),
+    glass: std({ roughness: 0.14, metalness: 0.3, envMapIntensity: 0.9 }),
+    glow: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
   };
 }
 

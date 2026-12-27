@@ -1,5 +1,5 @@
 import { BOARD, type CardEffect, type GameFx, type GameState, type Player } from "@siamsetthi/rules";
-import { BEAT, fxDuration } from "@siamsetthi/shared";
+import { fxDuration, walkSteps } from "@siamsetthi/shared";
 import type { World } from "./world/world";
 
 export interface Banner {
@@ -7,7 +7,51 @@ export interface Banner {
   title: string;
   sub?: string;
   color: string;
-  size: "turn" | "big";
+  /** Whose moment this is: their face is shown. */
+  playerId?: string;
+  /** Below the plaza, so the dice stay in view. */
+  low?: boolean;
+}
+
+/** One line under the plaza saying what is happening. */
+export interface Note {
+  playerId: string | null;
+  text: string;
+}
+
+const SUN = "#ffc53d";
+const nameOf = (tileId: string) => BOARD.find((t) => t.id === tileId)?.name ?? "";
+const baht = (n: number) => `฿${n.toLocaleString()}`;
+
+/** Say what an effect means in one line, or nothing if the picture already says it. */
+function noteFor(fx: GameFx, state: GameState): Note | null {
+  const who = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? "ธนาคาร";
+  const line = (playerId: string | null, text: string): Note => ({ playerId, text });
+  switch (fx.kind) {
+    case "move":
+      return fx.mode === "walk" ? line(fx.playerId, `${who(fx.playerId)} เดิน ${walkSteps(fx.from, fx.to)} ช่อง`) : fx.mode === "fly" ? line(fx.playerId, `${who(fx.playerId)} ย้ายไปช่อง${BOARD[fx.to].name}`) : null;
+    case "pay":
+      if (fx.reason === "salary") return line(fx.to, `${who(fx.to)} รับเงินเดือน ${baht(fx.amount)}`);
+      if (fx.reason === "rent") return line(fx.from, `${who(fx.from)} จ่ายค่าเช่า ${baht(fx.amount)} ให้ ${who(fx.to)}`);
+      if (fx.reason === "tax") return line(fx.from, `${who(fx.from)} จ่าย${fx.tileId === "tax-hospital" ? "ค่าโรงพยาบาล" : "ภาษีที่ดิน"} ${baht(fx.amount)}`);
+      if (fx.reason === "bail") return line(fx.from, `${who(fx.from)} จ่ายค่าประกันตัว ${baht(fx.amount)}`);
+      if (!fx.from) return line(fx.to, `${who(fx.to)} รับ ${baht(fx.amount)}`);
+      return line(fx.from, `${who(fx.from)} จ่าย ${baht(fx.amount)}${fx.to ? ` ให้ ${who(fx.to)}` : ""}`);
+    case "buy":
+      return line(fx.playerId, fx.auction ? `${who(fx.playerId)} ชนะประมูล${nameOf(fx.tileId)} ${baht(fx.amount)}` : `${who(fx.playerId)} ซื้อ${nameOf(fx.tileId)}แล้ว`);
+    case "build":
+      return line(fx.playerId, fx.level === 5 ? `${who(fx.playerId)} สร้างโรงแรมที่${nameOf(fx.tileId)}` : `${who(fx.playerId)} สร้างบ้านหลังที่ ${fx.level} ที่${nameOf(fx.tileId)}`);
+    case "sell":
+      return line(fx.playerId, `${who(fx.playerId)} ขายตึกคืน ได้ ${baht(fx.amount)}`);
+    case "mortgage":
+      return line(fx.playerId, fx.on ? `${who(fx.playerId)} จำนอง${nameOf(fx.tileId)}` : `${who(fx.playerId)} ไถ่ถอน${nameOf(fx.tileId)}`);
+    case "jailStay":
+      return line(fx.playerId, `${who(fx.playerId)} ยังออกจากคุกไม่ได้`);
+    case "jailOut":
+      return line(fx.playerId, `${who(fx.playerId)} ออกจากคุกแล้ว`);
+    default:
+      return null;
+  }
 }
 
 /** What the screen should show right now — which trails the real state while a performance is running. */
@@ -16,6 +60,7 @@ export interface View {
   busy: boolean;
   card: { card: CardEffect; deck: "chance" | "community"; playerId: string } | null;
   banner: Banner | null;
+  note: Note | null;
   /** The dice are in the air: hide the total until they land. */
   rolling: boolean;
 }
@@ -55,7 +100,7 @@ export class Director {
     this.world.interrupt();
     this.world.setPace(state.pace);
     this.world.sync(state);
-    this.emit({ state, busy: false, card: null, banner: null, rolling: false });
+    this.emit({ state, busy: false, card: null, banner: null, note: null, rolling: false });
     if (state.phase === "playing") this.world.rest(state);
     else this.world.lobby();
   }
@@ -86,7 +131,7 @@ export class Director {
     this.running = false;
     const state = this.view!.state;
     this.world.rest(state);
-    this.emit({ busy: false, banner: state.phase === "finished" ? this.view!.banner : null });
+    this.emit({ busy: false, banner: null, note: null });
   }
 
   /** Perform one effect and move the on-screen numbers at the moment it lands. */
@@ -98,31 +143,33 @@ export class Director {
       const players = this.view!.state.players.map((p): Player => (p.id === id ? { ...p, money: p.money + delta } : p));
       this.patch({ players });
     };
-    const banner = (title: string, color: string, sub?: string, size: Banner["size"] = "turn") =>
-      this.emit({ banner: { id: (this.bannerId += 1), title, sub, color, size } });
+    const banner = (title: string, color: string, sub?: string, playerId?: string) =>
+      this.emit({ banner: { id: (this.bannerId += 1), title, sub, color, playerId }, note: null });
     const total = fxDuration(fx);
+    const note = noteFor(fx, next);
+    if (note) this.emit({ note, banner: null });
     const show = this.world.perform(fx, next);
 
     switch (fx.kind) {
       case "start":
         this.patch({ ...next, currentPlayerId: null, turnEndsAt: null });
-        banner("เริ่มเกม!", "#ffc04a", next.maxRounds ? `เล่น ${next.maxRounds} รอบ ใครรวยสุดชนะ` : "คนสุดท้ายที่ยังไม่ล้มละลายชนะ", "big");
+        banner("เริ่มเกม!", SUN, next.maxRounds ? `เล่น ${next.maxRounds} รอบ ใครรวยสุดชนะ` : "คนสุดท้ายที่ยังไม่ล้มละลายชนะ");
         break;
       case "turn": {
         const p = player(fx.playerId);
         this.patch({ currentPlayerId: fx.playerId, dice: null, round: next.round, activeCard: null });
-        if (p) banner(`ตาของ ${p.name}`, p.color, p.inJail ? "อยู่ในคุก" : undefined);
+        if (p) banner(`ตาของ ${p.name}`, p.color, p.inJail ? "ยังอยู่ในคุก" : undefined, p.id);
         break;
       }
       case "roll":
-        this.emit({ rolling: true, banner: null });
+        this.emit({ rolling: true, banner: null, note: null });
         await this.world.tweens.wait(1650);
         this.patch({ dice: fx.dice, isDoubles: fx.doubles, rollCount: next.rollCount });
         this.emit({ rolling: false });
-        if (fx.doubles) banner("แต้มคู่!", "#ffe14a", undefined, "big");
+        if (fx.doubles) this.emit({ banner: { id: (this.bannerId += 1), title: "แต้มคู่!", color: SUN, low: true } });
         break;
       case "card":
-        this.emit({ card: { card: fx.card, deck: fx.deck, playerId: fx.playerId }, banner: null });
+        this.emit({ card: { card: fx.card, deck: fx.deck, playerId: fx.playerId }, banner: null, note: null });
         await show;
         this.emit({ card: null });
         break;
@@ -151,7 +198,7 @@ export class Director {
         break;
       case "auctionOpen":
         this.patch({ auction: next.auction, pendingPurchaseTileId: null });
-        banner("ประมูล!", "#ffc04a", BOARD.find((t) => t.id === fx.tileId)?.name, "big");
+        banner("ประมูล!", SUN, nameOf(fx.tileId));
         break;
       case "bid":
       case "pass":
@@ -159,17 +206,17 @@ export class Director {
         break;
       case "auctionEnd":
         this.emit({ banner: null });
-        if (!fx.winnerId) banner("ไม่มีใครประมูล", "#cbb7c9", undefined, "big");
+        if (!fx.winnerId) banner("ไม่มีใครประมูล", "#dde2ee");
         break;
       case "offer":
         this.patch({ trade: next.trade });
         break;
       case "tradeEnd":
         this.patch({ trade: null });
-        banner(fx.accepted ? "ตกลงแลกเปลี่ยน!" : "ไม่รับข้อเสนอ", fx.accepted ? "#7dff9a" : "#ff8a7a", undefined, "big");
+        banner(fx.accepted ? "ตกลงแลกเปลี่ยน!" : "ไม่รับข้อเสนอ", fx.accepted ? "#5fe0a0" : "#ff8d96");
         break;
       case "bankrupt":
-        banner("ล้มละลาย!", "#ff6a5a", player(fx.playerId)?.name, "big");
+        banner("ล้มละลาย!", "#ff8d96", player(fx.playerId)?.name, fx.playerId);
         this.patch({ players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, status: "bankrupt", money: 0 } : p)) });
         break;
       case "jailOut":
@@ -177,7 +224,7 @@ export class Director {
         break;
       case "move":
         if (fx.mode === "jail") {
-          banner("เข้าคุก!", "#ff6a5a", player(fx.playerId)?.name, "big");
+          banner("เข้าคุก!", "#ff8d96", player(fx.playerId)?.name, fx.playerId);
           await show;
           this.patch({ players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, inJail: true } : p)) });
         }

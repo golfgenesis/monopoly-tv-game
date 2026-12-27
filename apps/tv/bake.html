@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- Dev-only: renders the board picture and the portraits. `node ~/.claude/tools/playwright/scripts/monopoly-tv-game/bake.mjs --save` stores them. -->
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <title>bake</title>
+    <style>
+      body { margin: 0; background: #2a3354; color: #fff; font: 12px sans-serif; display: flex; flex-wrap: wrap; }
+      figure { margin: 4px; text-align: center; }
+      canvas { max-width: 100vw; display: block; }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="/src/bake/main.ts"></script>
+  </body>
+</html>

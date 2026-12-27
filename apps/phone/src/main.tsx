@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Dices, Gavel, HandCoins, KeyRound, LogIn, Map as MapIcon, Play, Repeat2, ScrollText, SkipForward, Ticket, Tv, Users } from "lucide-react";
-import "@fontsource/mitr/400.css";
-import "@fontsource/mitr/500.css";
-import "@fontsource/mitr/600.css";
-import "@fontsource/mitr/700.css";
-import "@fontsource/chonburi/400.css";
+import "@fontsource/line-seed-sans-th/400.css";
+import "@fontsource/line-seed-sans-th/700.css";
+import "@fontsource/line-seed-sans-th/800.css";
+import "@fontsource/line-seed-sans-th/900.css";
 import { BOARD, JAIL_FINE, canBuildOn, netWorth, ownable, type GameState, type Player } from "@siamsetthi/rules";
 import { CHARACTERS } from "@siamsetthi/shared";
 import { Art, Deed, Face, Money, baht, preloadArt, useSecondsLeft } from "@siamsetthi/shared/src/ui";
@@ -40,33 +39,37 @@ function Join({ session }: { session: Session }) {
         session.join(room.trim(), name.trim(), character);
       }}
     >
-      <h1>เศรษฐีสยาม</h1>
-      <div className="fields">
-        <label>
-          รหัสห้องบนทีวี
-          <input value={room} onChange={(e) => setRoom(e.target.value.toUpperCase())} maxLength={5} autoCapitalize="characters" autoComplete="off" spellCheck={false} className="code" />
-        </label>
-        <label>
-          ชื่อของคุณ
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={14} placeholder={character.name} autoComplete="off" enterKeyHint="done" />
-        </label>
-      </div>
-      <p className="label">เลือกตัวหมาก</p>
-      <div className="picks">
-        {CHARACTERS.map((c) => (
-          <button key={c.key} type="button" aria-pressed={c === character} style={{ ["--c" as string]: c.color }} onClick={() => (buzz(), setCharacter(c))}>
-            <Art name={`token-${c.key}`} />
-            <strong>{c.name}</strong>
+      <h1>
+        เศรษฐี<b>สยาม</b>
+      </h1>
+      <div className="sheet">
+        <div className="fields">
+          <label>
+            รหัสห้องบนทีวี
+            <input value={room} onChange={(e) => setRoom(e.target.value.toUpperCase())} maxLength={5} autoCapitalize="characters" autoComplete="off" spellCheck={false} className="code" />
+          </label>
+          <label>
+            ชื่อของคุณ
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={14} placeholder={character.name} autoComplete="off" enterKeyHint="done" />
+          </label>
+        </div>
+        <p className="label">เลือกตัวหมาก</p>
+        <div className="picks">
+          {CHARACTERS.map((c) => (
+            <button key={c.key} type="button" aria-pressed={c === character} style={{ ["--c" as string]: c.color }} onClick={() => (buzz(), setCharacter(c))}>
+              <Art name={`token-${c.key}`} />
+              <strong>{c.name}</strong>
+            </button>
+          ))}
+        </div>
+        <div className="foot">
+          {session.error ? <p className="error">{session.error}</p> : null}
+          <button type="submit" className="btn go wide" disabled={!session.connected || room.trim().length < 4 || waiting}>
+            <span>
+              <LogIn /> {!session.connected ? "กำลังต่อกับทีวี…" : waiting ? "กำลังเข้าห้อง…" : "เข้าเล่น"}
+            </span>
           </button>
-        ))}
-      </div>
-      <div className="foot">
-        {session.error ? <p className="error">{session.error}</p> : null}
-        <button type="submit" className="btn go wide" disabled={!session.connected || room.trim().length < 4 || waiting}>
-          <span>
-            <LogIn /> {!session.connected ? "กำลังต่อกับทีวี…" : waiting ? "กำลังเข้าห้อง…" : "เข้าเล่น"}
-          </span>
-        </button>
+        </div>
       </div>
     </form>
   );
@@ -322,7 +325,9 @@ function App() {
     if (session.returning)
       return (
         <div className="stage center full">
-          <h1>เศรษฐีสยาม</h1>
+          <h1>
+            เศรษฐี<b>สยาม</b>
+          </h1>
           <p className="hint">กำลังพากลับเข้าเกมเดิม…</p>
         </div>
       );

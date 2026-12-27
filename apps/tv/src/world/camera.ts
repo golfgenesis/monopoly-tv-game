@@ -1,120 +1,58 @@
-import * as THREE from "three";
-import { HALF, SPOTS } from "./layout";
-import { PLAZA } from "./city";
+import type * as THREE from "three";
+import { PICTURE, SPOTS, VIEW } from "./layout";
+import { createEye, frame } from "./lens";
 import { clamp } from "./tween";
 
-export interface Shot {
-  target: THREE.Vector3;
-  /** Degrees above the horizon. */
-  pitch: number;
-  /** Degrees to the right of straight-on. */
-  yaw: number;
-  distance: number;
-  fov?: number;
-  /** Slides the picture right/up, as a fraction of the screen, to clear the HUD. */
-  shift?: { x: number; y: number };
+/** What the screen shows: a middle point and how far we are zoomed in. */
+interface Shot {
+  x: number;
+  z: number;
+  zoom: number;
   /** Bigger = snappier. */
-  pull?: number;
+  pull: number;
 }
 
-const FOV = 30;
+const WIDE: Shot = { x: 0, z: 0, zoom: 1, pull: 3.2 };
 
-/** A camera operator: glides between shots on critically damped springs and adds hand-held life and impact shake. */
+/** Glides between shots on critically damped springs, and adds a small kick on impacts. */
 export class CameraRig {
-  readonly camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
-  /** Room the HUD takes at each edge, as a fraction of the screen; the board is framed in what's left. */
-  safe = { x: 0.35, top: 0.06, bottom: 0.135 };
+  readonly camera: THREE.PerspectiveCamera = createEye();
+  /** The part of the painted picture on screen: offset and size in 0–1, bottom-left origin. */
+  readonly crop = { x: 0, y: 0, w: 1, h: 1 };
   cinematic = true;
-  private shot: Shot;
-  private now = { target: new THREE.Vector3(0, 0, 0), pitch: 24, yaw: -30, distance: 60, fov: FOV, shiftX: 0, shiftY: 0 };
-  private speed = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, distance: 0, fov: 0, shiftX: 0, shiftY: 0 };
+  private shot = WIDE;
+  private now = { x: 0, z: 0, zoom: 1 };
+  private speed = { x: 0, z: 0, zoom: 0 };
   private trauma = 0;
-  private wide: Shot;
-  private orbiting = false;
+  private drifting = false;
 
-  constructor() {
-    this.wide = this.fitBoard();
-    this.shot = this.wide;
-  }
-
-  resize(aspect: number): void {
-    this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
-    const framed = this.shot === this.wide;
-    this.wide = this.fitBoard();
-    if (framed) this.shot = this.wide;
-  }
-
-  /** The nearest straight-on view that shows the whole board between the HUD columns. */
-  private fitBoard(): Shot {
-    const probe = this.camera.clone();
-    probe.fov = FOV;
-    probe.clearViewOffset();
-    probe.updateProjectionMatrix();
-    const reach = HALF + 1.05;
-    const corners = [[-reach, 0.9, -reach], [reach, 0.9, -reach], [-reach, 0, HALF], [reach, 0, HALF]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-    let best: Shot = { target: new THREE.Vector3(0, 0, -0.4), pitch: 54, yaw: 0, distance: 40 };
-    for (let distance = 44; distance > 16; distance -= 0.25) {
-      // slide the target so the board sits centred vertically in the free area
-      for (let slide = -1.6; slide <= 1.2; slide += 0.2) {
-        const shot: Shot = { target: new THREE.Vector3(0, 0, slide), pitch: 54, yaw: 0, distance };
-        aim(probe, shot);
-        const fits = corners.every((c) => {
-          const p = c.clone().project(probe);
-          return Math.abs(p.x) < 1 - this.safe.x && p.y < 1 - this.safe.top * 2 && p.y > -1 + this.safe.bottom * 2;
-        });
-        if (fits) {
-          best = shot;
-          break;
-        }
-      }
-      if (best.distance > distance) break;
-    }
-    return best;
-  }
-
-  private go(shot: Shot): void {
-    this.orbiting = false;
-    this.shot = shot;
+  private go(x: number, z: number, zoom: number, pull: number): void {
+    this.drifting = false;
+    this.shot = this.cinematic ? { x, z, zoom, pull } : WIDE;
   }
 
   overview(): void {
-    this.go(this.wide);
+    this.drifting = false;
+    this.shot = WIDE;
   }
 
-  /** Slow circle round the diorama for the lobby and the winner. */
-  orbit(distance: number, pitch: number, shift: { x: number; y: number }): void {
-    this.shot = { target: new THREE.Vector3(0, 0.9, 0), shift, pitch, yaw: this.now.yaw, distance, fov: 35, pull: 1.3 };
-    this.orbiting = true;
+  /** The lobby and the winner's screen: a slow wander over the city. */
+  drift(): void {
+    this.drifting = true;
   }
 
-  dice(): void {
-    if (!this.cinematic) return this.overview();
-    this.go({ target: new THREE.Vector3(PLAZA.x, 0.3, PLAZA.z), pitch: 48, yaw: 7, distance: 9.6, pull: 3.4 });
+  look(x: number, z: number, zoom: number, pull = 3.4): void {
+    this.go(x, z, zoom, pull);
   }
 
-  /** Swing round so the subject is seen from outside its edge without turning the text upside-down. */
-  private around(p: THREE.Vector3, distance: number, lift: number): Shot {
-    const yaw = clamp(p.x / HALF, -1, 1) * 30;
-    const back = clamp((HALF - p.z) / (HALF * 2), 0, 1);
-    // Lean towards the middle of the board: city makes a better backdrop than the table edge.
-    const target = new THREE.Vector3(p.x * 0.9, p.y, p.z * 0.88);
-    return { target, pitch: 38 + back * 12 + lift, yaw, distance };
+  tile(index: number, zoom = 1.4): void {
+    const { x, z } = SPOTS[index];
+    this.go(x * 0.9, z * 0.9, zoom, 3.4);
   }
 
   /** Track a moving piece. Call every frame while it travels. */
-  follow(p: THREE.Vector3): void {
-    if (!this.cinematic) return this.overview();
-    const shot = this.around(p, 11, 0);
-    shot.target.y = 0.35;
-    this.go({ ...shot, pull: 3 });
-  }
-
-  tile(index: number, distance = 9.4): void {
-    if (!this.cinematic) return this.overview();
-    const { x, z } = SPOTS[index];
-    const shot = this.around(new THREE.Vector3(x, 0.35, z), distance, -3);
-    this.go({ ...shot, pull: 2.6 });
+  follow(x: number, z: number): void {
+    this.go(x * 0.8, z * 0.8, 1.22, 3);
   }
 
   shake(amount: number): void {
@@ -122,48 +60,32 @@ export class CameraRig {
   }
 
   cut(): void {
-    Object.assign(this.now, { pitch: this.shot.pitch, yaw: this.shot.yaw, distance: this.shot.distance, fov: this.shot.fov ?? FOV, shiftX: this.shot.shift?.x ?? 0, shiftY: this.shot.shift?.y ?? 0 });
-    this.now.target.copy(this.shot.target);
+    Object.assign(this.now, { x: this.shot.x, z: this.shot.z, zoom: this.shot.zoom });
   }
 
   tick(dt: number, time: number): void {
-    if (this.orbiting) this.shot.yaw += dt * 3.2;
-    const w = this.shot.pull ?? 2.1;
+    if (this.drifting) this.shot = { x: Math.sin(time * 0.05) * 2.4 - 1.6, z: Math.cos(time * 0.037) * 1.2, zoom: 1.42 + Math.sin(time * 0.06) * 0.1, pull: 1.1 };
     // critically damped spring: x'' = w²(goal − x) − 2w·x'
-    const spring = (key: keyof typeof this.speed, value: number, goal: number) => {
-      const step = Math.min(dt, 0.05);
-      this.speed[key] += (w * w * (goal - value) - 2 * w * this.speed[key]) * step;
-      return value + this.speed[key] * step;
-    };
-    const { target } = this.now;
-    target.set(spring("x", target.x, this.shot.target.x), spring("y", target.y, this.shot.target.y), spring("z", target.z, this.shot.target.z));
-    this.now.pitch = spring("pitch", this.now.pitch, this.shot.pitch);
-    this.now.yaw = spring("yaw", this.now.yaw, this.shot.yaw);
-    this.now.distance = spring("distance", this.now.distance, this.shot.distance);
-    this.now.fov = spring("fov", this.now.fov, this.shot.fov ?? FOV);
-
-    this.trauma = Math.max(0, this.trauma - dt * 1.7);
-    const jolt = this.trauma ** 2;
-    const float = this.cinematic ? 1 : 0;
-    aim(this.camera, {
-      target,
-      pitch: this.now.pitch + float * Math.sin(time * 0.31) * 0.35 + jolt * Math.sin(time * 47) * 1.1,
-      yaw: this.now.yaw + float * Math.sin(time * 0.23) * 0.7 + jolt * Math.sin(time * 53 + 2) * 1.1,
-      distance: this.now.distance
-    });
-    this.camera.rotation.z += jolt * Math.sin(time * 41) * 0.012;
-    this.now.shiftX = spring("shiftX", this.now.shiftX, this.shot.shift?.x ?? 0);
-    this.now.shiftY = spring("shiftY", this.now.shiftY, this.shot.shift?.y ?? 0);
-    this.camera.fov = this.now.fov;
-    const { aspect } = this.camera;
-    this.camera.setViewOffset(aspect, 1, -this.now.shiftX * aspect, this.now.shiftY, aspect, 1);
+    const w = this.shot.pull;
+    let left = Math.min(dt, 0.1);
+    while (left > 0) {
+      const step = Math.min(left, 1 / 60);
+      left -= step;
+      for (const key of ["x", "z", "zoom"] as const) {
+        this.speed[key] += (w * w * (this.shot[key] - this.now[key]) - 2 * w * this.speed[key]) * step;
+        this.now[key] += this.speed[key] * step;
+      }
+    }
+    this.trauma = Math.max(0, this.trauma - dt * 2.2);
+    const jolt = this.trauma ** 2 * 0.09;
+    const [vw, vh] = [VIEW.w / this.now.zoom, VIEW.h / this.now.zoom];
+    // never look past the edge of the board, except by the width of a shake
+    const x = clamp(this.now.x, -(VIEW.w - vw) / 2, (VIEW.w - vw) / 2) + Math.sin(time * 51) * jolt;
+    const z = clamp(this.now.z, -(VIEW.h - vh) / 2, (VIEW.h - vh) / 2) + Math.sin(time * 43 + 2) * jolt;
+    frame(this.camera, x, z, vw, vh);
+    this.crop.w = vw / PICTURE.w;
+    this.crop.h = vh / PICTURE.h;
+    this.crop.x = 0.5 + x / PICTURE.w - this.crop.w / 2;
+    this.crop.y = 0.5 - z / PICTURE.h - this.crop.h / 2;
   }
-}
-
-function aim(camera: THREE.PerspectiveCamera, { target, pitch, yaw, distance }: Shot): void {
-  const p = THREE.MathUtils.degToRad(pitch);
-  const y = THREE.MathUtils.degToRad(yaw);
-  camera.position.set(target.x + Math.sin(y) * Math.cos(p) * distance, target.y + Math.sin(p) * distance, target.z + Math.cos(y) * Math.cos(p) * distance);
-  camera.lookAt(target);
-  camera.updateMatrixWorld();
 }

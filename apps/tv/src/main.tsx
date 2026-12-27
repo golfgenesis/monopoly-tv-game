@@ -1,11 +1,10 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import QRCode from "qrcode";
-import "@fontsource/mitr/400.css";
-import "@fontsource/mitr/500.css";
-import "@fontsource/mitr/600.css";
-import "@fontsource/mitr/700.css";
-import "@fontsource/chonburi/400.css";
+import "@fontsource/line-seed-sans-th/400.css";
+import "@fontsource/line-seed-sans-th/700.css";
+import "@fontsource/line-seed-sans-th/800.css";
+import "@fontsource/line-seed-sans-th/900.css";
 import type { GameAction } from "@siamsetthi/rules";
 import { ROOM_GONE } from "@siamsetthi/shared";
 import { sound } from "./audio";
@@ -16,7 +15,6 @@ import { BannerView, Table, Winner, actorOf, type PanelName } from "./hud/Table"
 import { useRemote } from "./hud/remote";
 import { connectHost } from "./net";
 import { loadSettings, saveSettings, type TvSettings } from "./settings";
-import { detectQuality } from "./world/quality";
 import { World } from "./world/world";
 import "@siamsetthi/shared/src/ui.css";
 import "./styles.css";
@@ -75,8 +73,7 @@ function App() {
   /* the 3D world, then the connection that feeds it */
   useEffect(() => {
     let gone = false;
-    const quality = settings.quality === "auto" ? detectQuality() : settings.quality;
-    World.create(canvas.current!, { quality, onCue: (cue, strength) => sound.play(cue, strength) })
+    World.create(canvas.current!, { onCue: (cue, strength) => sound.play(cue, strength) })
       .then((created) => {
         if (gone) return created.dispose();
         world.current = created;
@@ -116,7 +113,7 @@ function App() {
       gone = true;
       world.current?.dispose();
     };
-    // The world is built once; quality changes reload the page.
+    // The world is built once.
   }, []);
 
   useEffect(() => {
@@ -130,20 +127,16 @@ function App() {
   const joinUrl = useMemo(() => (roomCode ? host.joinUrl(roomCode) : ""), [roomCode, network]);
   useEffect(() => {
     setQr("");
-    if (joinUrl) void QRCode.toDataURL(joinUrl, { margin: 1, width: 640, color: { dark: "#2a0d1c", light: "#fff6e2" } }).then(setQr);
+    if (joinUrl) void QRCode.toDataURL(joinUrl, { margin: 1, width: 640, color: { dark: "#17203f", light: "#ffffff" } }).then(setQr);
   }, [joinUrl]);
 
-  const reload = useRef(0);
   const update = (patch: Partial<TvSettings>) => {
     const next = { ...settings, ...patch };
     setSettings(next);
     saveSettings(next);
-    if (!patch.quality) return;
-    // Wait for the last press, so cycling through the levels reloads once.
-    clearTimeout(reload.current);
-    sessionStorage.setItem(CONTINUE_KEY, "1");
-    reload.current = window.setTimeout(() => location.reload(), 900);
   };
+  // the board picture is drawn in real screen pixels, so it must follow the stage
+  useEffect(() => world.current?.resize(), [scale]);
   useEffect(() => sound.set(settings), [settings.sound, settings.music]);
   useEffect(() => world.current?.setCinematic(settings.cinematic), [settings.cinematic, ready]);
   useEffect(() => {
@@ -164,7 +157,7 @@ function App() {
     if (panel !== "settings") return;
     const read = () => {
       const s = world.current?.stats();
-      if (s) setStats(`${{ lite: "ประหยัด", balanced: "กลาง", high: "สูง", ultra: "สูงสุด" }[s.quality]} · ${s.fps} ภาพ/วินาที`);
+      if (s) setStats(`ภาพลื่น ${s.fps} ครั้ง/วินาที · กระดานกว้าง ${s.width.toLocaleString()} จุด${s.sharp < 1 ? " (ลดความคมให้ลื่นขึ้น)" : ""}`);
     };
     read();
     const id = setInterval(read, 1000);
@@ -195,59 +188,59 @@ function App() {
   };
 
   return (
-    <>
+    <div className="stage" style={{ transform: `translate(-50%, -50%) scale(${scale})` }}>
       <canvas ref={canvas} />
-      <div className="stage" style={{ transform: `translate(-50%, -50%) scale(${scale})` }}>
-        {state && view && phase === "lobby" ? (
-          <Lobby
-            state={state}
-            qr={qr}
-            joinUrl={joinUrl}
-            connected={connected}
-            act={{
-              start: () => link.emit("hostStartGame", { roomCode }),
-              addBot: () => link.emit("hostAddBot", { roomCode }),
-              addLocal: (c) => link.emit("hostAddLocal", { roomCode, name: "", token: c.emoji, color: c.color, avatar: c.key }),
-              remove: (playerId) => link.emit("hostRemovePlayer", { roomCode, playerId }),
-              rounds: (maxRounds) => link.emit("hostSetRounds", { roomCode, maxRounds }),
-              open: setPanel
-            }}
-          />
-        ) : null}
-        {state && view && (phase === "playing" || (phase === "finished" && view.busy)) ? (
-          <Table view={view} skew={skew} send={send} open={setPanel} qr={qr} connected={connected} />
-        ) : null}
-        {state && view && phase === "finished" && !view.busy ? <Winner state={state} again={reset} lobbyLabel="เล่นอีกรอบ" /> : null}
-        {view ? <BannerView banner={view.banner} /> : null}
+      {state && view && phase === "lobby" ? (
+        <Lobby
+          state={state}
+          qr={qr}
+          joinUrl={joinUrl}
+          connected={connected}
+          act={{
+            start: () => link.emit("hostStartGame", { roomCode }),
+            addBot: () => link.emit("hostAddBot", { roomCode }),
+            addLocal: (c) => link.emit("hostAddLocal", { roomCode, name: "", token: c.emoji, color: c.color, avatar: c.key }),
+            remove: (playerId) => link.emit("hostRemovePlayer", { roomCode, playerId }),
+            rounds: (maxRounds) => link.emit("hostSetRounds", { roomCode, maxRounds }),
+            open: setPanel
+          }}
+        />
+      ) : null}
+      {state && view && (phase === "playing" || phase === "finished") ? (
+        <Table view={view} skew={skew} send={send} open={setPanel} qr={qr} connected={connected} />
+      ) : null}
+      {state && view && phase === "finished" && !view.busy ? <Winner state={state} again={reset} /> : null}
+      {view ? <BannerView banner={view.banner} state={view.state} /> : null}
 
-        {panel === "menu" ? <MenuPanel onClose={() => setPanel(null)} open={setPanel} restart={reset} exit={host.exit} /> : null}
-        {panel === "settings" ? <SettingsPanel settings={settings} update={update} stats={stats} onClose={() => setPanel(null)} /> : null}
-        {panel === "rules" ? <RulesPanel maxRounds={state?.maxRounds ?? 0} onClose={() => setPanel(null)} /> : null}
-        {panel === "assets" && state ? <AssetsPanel state={state} onClose={() => setPanel(null)} /> : null}
-        {panel === "manage" && state && me ? <ManagePanel state={state} me={me} send={send} onClose={() => setPanel(null)} /> : null}
-        {panel === "trade" && state && me ? <TradePanel state={state} me={me} send={send} onClose={() => setPanel(null)} /> : null}
+      {panel === "menu" ? <MenuPanel onClose={() => setPanel(null)} open={setPanel} restart={reset} exit={host.exit} /> : null}
+      {panel === "settings" ? <SettingsPanel settings={settings} update={update} stats={stats} onClose={() => setPanel(null)} /> : null}
+      {panel === "rules" ? <RulesPanel maxRounds={state?.maxRounds ?? 0} onClose={() => setPanel(null)} /> : null}
+      {panel === "assets" && state ? <AssetsPanel state={state} onClose={() => setPanel(null)} /> : null}
+      {panel === "manage" && state && me ? <ManagePanel state={state} me={me} send={send} onClose={() => setPanel(null)} /> : null}
+      {panel === "trade" && state && me ? <TradePanel state={state} me={me} send={send} onClose={() => setPanel(null)} /> : null}
 
-        {asking ? (
-          <ResumePanel
-            onResume={() => {
-              setAsking(false);
-              link.emit("resumeRoom", savedRoom()!);
-            }}
-            onNew={() => {
-              setAsking(false);
-              localStorage.removeItem(ROOM_KEY);
-              link.emit("createRoom");
-            }}
-          />
-        ) : null}
-        {!state && !asking ? (
-          <div className="splash">
-            <h1>เศรษฐีสยาม</h1>
-            <p>{failure ? `เปิดกราฟิก 3 มิติไม่ได้: ${failure}` : ready && !connected ? "กำลังต่อเซิร์ฟเวอร์เกม…" : "กำลังสร้างเมือง…"}</p>
-          </div>
-        ) : null}
-      </div>
-    </>
+      {asking ? (
+        <ResumePanel
+          onResume={() => {
+            setAsking(false);
+            link.emit("resumeRoom", savedRoom()!);
+          }}
+          onNew={() => {
+            setAsking(false);
+            localStorage.removeItem(ROOM_KEY);
+            link.emit("createRoom");
+          }}
+        />
+      ) : null}
+      {!state && !asking ? (
+        <div className="splash">
+          <h1>
+            เศรษฐี<b>สยาม</b>
+          </h1>
+          <p>{failure ? `เปิดภาพกระดานไม่ได้: ${failure}` : ready && !connected ? "กำลังต่อเซิร์ฟเวอร์เกม…" : "กำลังจัดกระดาน…"}</p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

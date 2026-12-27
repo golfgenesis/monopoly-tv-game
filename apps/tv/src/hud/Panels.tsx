@@ -15,14 +15,13 @@ import {
   type Player
 } from "@siamsetthi/rules";
 import type { TvSettings } from "../settings";
-import { Governor } from "../world/quality";
 import { Art, Btn, Face, baht } from "./parts";
 import type { PanelName, Send } from "./Table";
 
 function Panel({ title, icon, onClose, children, wide }: { title: string; icon: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="veil" data-scope data-panel>
-      <div className={`panel dialog ${wide ? "wide" : ""}`}>
+      <div className={`sheet dialog ${wide ? "wide" : ""}`}>
         <h2>
           {icon} {title}
         </h2>
@@ -72,7 +71,7 @@ export function MenuPanel({ onClose, open, restart, exit }: { onClose: () => voi
 export function ResumePanel({ onResume, onNew }: { onResume: () => void; onNew: () => void }) {
   return (
     <div className="veil" data-scope data-panel>
-      <div className="panel dialog">
+      <div className="sheet dialog">
         <h2>มีเกมที่เล่นค้างไว้</h2>
         <p className="lead">เงินและที่ดินของทุกคนยังอยู่ครบ มือถือที่เคยเข้าจะกลับมาเองเมื่อเปิดหน้าเกม</p>
         <div className="stack">
@@ -91,8 +90,6 @@ export function ResumePanel({ onResume, onNew }: { onResume: () => void; onNew: 
 /* -------------------------------- settings -------------------------------- */
 
 const PACES: [number, string][] = [[1, "ปกติ"], [1.6, "เร็ว"], [2.6, "เร็วมาก"]];
-const LEVELS: [TvSettings["quality"], string][] = [["auto", "อัตโนมัติ"], ["lite", "ประหยัด"], ["balanced", "กลาง"], ["high", "สูง"], ["ultra", "สูงสุด (4K)"]];
-
 export function SettingsPanel({ settings, update, onClose, stats }: { settings: TvSettings; update: (p: Partial<TvSettings>) => void; onClose: () => void; stats: string }) {
   const cycle = <T,>(list: [T, string][], value: T): T => list[(list.findIndex(([v]) => v === value) + 1) % list.length][0];
   const row = (label: string, note: string, control: ReactNode) => (
@@ -112,21 +109,9 @@ export function SettingsPanel({ settings, update, onClose, stats }: { settings: 
   return (
     <Panel title="ตั้งค่า" icon={<Cog />} onClose={onClose}>
       {row("เสียงเอฟเฟกต์", "ลูกเต๋า เหรียญ ตึก", toggle("sound", true))}
-      {row("ดนตรี", "วงไทยบรรเลงคลอ", toggle("music"))}
+      {row("ดนตรี", "เพลงคลอระหว่างเล่น", toggle("music"))}
       {row("กล้องเคลื่อนไหว", "ปิดถ้าดูแล้วเวียนหัว", toggle("cinematic"))}
       {row("ความเร็วเกม", "ความเร็วแอนิเมชันและบอท", <Btn onClick={() => update({ pace: cycle(PACES, settings.pace) })}>{PACES.find(([v]) => v === settings.pace)?.[1] ?? "ปกติ"}</Btn>)}
-      {row(
-        "กราฟิก",
-        stats,
-        <Btn
-          onClick={() => {
-            Governor.reset();
-            update({ quality: cycle(LEVELS, settings.quality) });
-          }}
-        >
-          {LEVELS.find(([v]) => v === settings.quality)?.[1]}
-        </Btn>
-      )}
       {row(
         "ขนาดภาพ",
         "ลดลงถ้าขอบจอทีวีตัดภาพ",
@@ -140,6 +125,7 @@ export function SettingsPanel({ settings, update, onClose, stats }: { settings: 
           </Btn>
         </div>
       )}
+      <p className="lead">{stats}</p>
     </Panel>
   );
 }

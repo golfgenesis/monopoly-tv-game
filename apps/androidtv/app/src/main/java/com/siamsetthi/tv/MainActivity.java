@@ -65,13 +65,19 @@ public final class MainActivity extends Activity implements LanServer.Listener {
         web = createWebView();
         setContentView(web);
         watchNetwork();
-        web.loadUrl(HOME);
+        web.loadUrl(home());
+    }
+
+    /** Test builds can show a page served by a computer instead: `am start … --es url http://localhost:5173/`. */
+    private String home() {
+        String url = BuildConfig.DEBUG ? getIntent().getStringExtra("url") : null;
+        return url == null ? HOME : url;
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private WebView createWebView() {
         WebView view = new WebView(this);
-        view.setBackgroundColor(0xFF1A0A18);
+        view.setBackgroundColor(0xFF121A38);
         view.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -92,12 +98,13 @@ public final class MainActivity extends Activity implements LanServer.Listener {
         view.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+                if (BuildConfig.DEBUG && !HOST.equals(request.getUrl().getHost())) return null;
                 return fromAssets(request.getUrl());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
-                return !HOST.equals(request.getUrl().getHost()); // the bridge must never meet another site
+                return !BuildConfig.DEBUG && !HOST.equals(request.getUrl().getHost()); // the bridge must never meet another site
             }
 
             @Override
