@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { Dices, Gavel, HandCoins, KeyRound, LogIn, Map as MapIcon, Play, Repeat2, ScrollText, SkipForward, Ticket, Tv, Users } from "lucide-react";
+import { Tv } from "lucide-react";
 import "@fontsource/line-seed-sans-th/400.css";
 import "@fontsource/line-seed-sans-th/700.css";
 import "@fontsource/line-seed-sans-th/800.css";
@@ -10,8 +10,29 @@ import { CHARACTERS } from "@siamsetthi/shared";
 import { Art, Deed, Face, Money, baht, preloadArt, useSecondsLeft } from "@siamsetthi/shared/src/ui";
 import { Btn, Deeds, Everyone, Offer, Trade, deedsOf, type Send } from "./panels";
 import { buzz, useSession, type Session } from "./session";
+import { sound } from "./sound";
 import "@siamsetthi/shared/src/ui.css";
 import "./styles.css";
+
+const tint = (color: string) => ({ ["--c" as string]: color });
+
+const Logo = () => (
+  <h1 className="logo">
+    <span>เศรษฐี</span>
+    <b>สยาม</b>
+  </h1>
+);
+
+/** A character standing in the spotlight. */
+function Hero({ player, className = "" }: { player: Player; className?: string }) {
+  return (
+    <div className={`hero ${className}`} style={tint(player.color)}>
+      <Art name="rays" className="rays" />
+      <Art name={`token-${player.avatar}`} className="body" />
+      {className ? <Art name="icon-crown" className="crown" /> : null}
+    </div>
+  );
+}
 
 /* ---------------------------------- join ---------------------------------- */
 
@@ -39,9 +60,7 @@ function Join({ session }: { session: Session }) {
         session.join(room.trim(), name.trim(), character);
       }}
     >
-      <h1>
-        เศรษฐี<b>สยาม</b>
-      </h1>
+      <Logo />
       <div className="sheet">
         <div className="fields">
           <label>
@@ -56,7 +75,7 @@ function Join({ session }: { session: Session }) {
         <p className="label">เลือกตัวหมาก</p>
         <div className="picks">
           {CHARACTERS.map((c) => (
-            <button key={c.key} type="button" aria-pressed={c === character} style={{ ["--c" as string]: c.color }} onClick={() => (buzz(), setCharacter(c))}>
+            <button key={c.key} type="button" aria-pressed={c === character} style={tint(c.color)} onClick={() => (buzz(), setCharacter(c))}>
               <Art name={`token-${c.key}`} />
               <strong>{c.name}</strong>
             </button>
@@ -66,7 +85,7 @@ function Join({ session }: { session: Session }) {
           {session.error ? <p className="error">{session.error}</p> : null}
           <button type="submit" className="btn go wide" disabled={!session.connected || room.trim().length < 4 || waiting}>
             <span>
-              <LogIn /> {!session.connected ? "กำลังต่อกับทีวี…" : waiting ? "กำลังเข้าห้อง…" : "เข้าเล่น"}
+              <Art name="icon-dice" /> {!session.connected ? "กำลังต่อกับทีวี…" : waiting ? "กำลังเข้าห้อง…" : "เข้าเล่น"}
             </span>
           </button>
         </div>
@@ -81,20 +100,18 @@ function Lobby({ state, me, session }: { state: GameState; me: Player; session: 
   const ready = state.players.length >= 2;
   return (
     <div className="stage center">
-      <div className="hero" style={{ ["--c" as string]: me.color }}>
-        <Art name={`token-${me.avatar}`} />
-      </div>
-      <h2>เข้าห้องแล้ว ดูตัวหมากของคุณบนทีวี</h2>
+      <Hero player={me} />
+      <h2 className="shout">เข้าห้องแล้ว!</h2>
       <ul className="party">
         {state.players.map((p) => (
-          <li key={p.id}>
-            <Face player={p} size={56} />
-            {p.name}
+          <li key={p.id} style={tint(p.color)}>
+            <Art name={`token-${p.avatar}`} />
+            <small>{p.name}</small>
           </li>
         ))}
       </ul>
       <Btn tone="go" className="wide" disabled={!ready} onClick={session.start}>
-        <Play fill="currentColor" /> เริ่มเกม
+        <Art name="icon-flag" /> เริ่มเกม
       </Btn>
       <p className="hint">{ready ? "ครบคนแล้วใครกดเริ่มก็ได้" : "ต้องมีอย่างน้อย 2 คน เพิ่มบอทได้ที่หน้าจอทีวี"}</p>
       <Btn tone="quiet" onClick={session.leave}>
@@ -108,6 +125,13 @@ function Lobby({ state, me, session }: { state: GameState; me: Player; session: 
 
 function TimeBar({ state, skew }: { state: GameState; skew: number }) {
   const left = useSecondsLeft(state.turnEndsAt, skew);
+  const whole = left === null ? null : Math.ceil(left);
+  useEffect(() => {
+    if (whole !== null && whole > 0 && whole <= 5) {
+      sound.play("hurry");
+      buzz(25);
+    }
+  }, [whole]);
   if (left === null) return null;
   return (
     <div className={`time ${left < 8 ? "low" : ""}`}>
@@ -125,11 +149,7 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
   const current = state.players.find((p) => p.id === state.currentPlayerId);
   const watching = (title: ReactNode, note?: ReactNode) => (
     <div className="stage center watch">
-      {current ? (
-        <div className="hero" style={{ ["--c" as string]: current.color }}>
-          <Art name={`token-${current.avatar}`} />
-        </div>
-      ) : null}
+      {current ? <Hero player={current} /> : null}
       <h2>{title}</h2>
       {note ? <p className="hint">{note}</p> : null}
     </div>
@@ -140,9 +160,7 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
     const rank = [...state.players].sort((a, b) => netWorth(state, b) - netWorth(state, a)).findIndex((p) => p.id === playerId) + 1;
     return (
       <div className="stage center">
-        <div className={`hero ${won ? "won" : ""}`} style={{ ["--c" as string]: me.color }}>
-          <Art name={`token-${me.avatar}`} />
-        </div>
+        <Hero player={me} className={won ? "won" : ""} />
         <h2 className="shout">{won ? "คุณคือมหาเศรษฐี!" : `${nameOf(state.winnerId)} ชนะ`}</h2>
         <p className="hint">{me.status === "bankrupt" ? "รอบหน้าเอาใหม่" : `คุณได้ที่ ${rank} ทรัพย์สินรวม ${baht(netWorth(state, me))}`}</p>
         <p className="hint">เล่นอีกรอบได้ที่หน้าจอทีวี</p>
@@ -161,7 +179,7 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
     return (
       <div className="stage">
         <h2>
-          <Gavel /> ประมูล
+          <Art name="icon-gavel" /> ประมูล
         </h2>
         <Deed tile={tile} state={state} compact />
         <div className="bid">
@@ -221,15 +239,15 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
         {short ? <p className="hint">เงินขาดอีก {baht(pending.price - me.money)} จำนองที่ดินหาเงินเพิ่มได้</p> : null}
         <div className="two">
           <Btn onClick={() => send({ type: "skipBuy", playerId })}>
-            <SkipForward /> ปล่อยประมูล
+            <Art name="icon-gavel" /> ปล่อยประมูล
           </Btn>
           {short && me.properties.length ? (
             <Btn tone="go" onClick={openDeeds}>
-              <ScrollText /> หาเงิน
+              <Art name="icon-hammer" /> หาเงิน
             </Btn>
           ) : (
             <Btn tone="go" disabled={short} onClick={() => send({ type: "buyTile", playerId })}>
-              <HandCoins /> ซื้อ {baht(pending.price)}
+              <Art name="icon-coins" /> ซื้อ {baht(pending.price)}
             </Btn>
           )}
         </div>
@@ -239,12 +257,13 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
 
   const roll = () => {
     buzz([20, 40, 20, 40, 60]);
+    sound.play("shake");
     send({ type: "rollDice", playerId, dice: [1, 1], draw: 0 });
   };
   const canBuild = deedsOf(me).some((t) => canBuildOn(state, me, t));
   const build = canBuild ? (
     <Btn className="wide" onClick={openDeeds}>
-      <ScrollText /> สร้างตึกได้แล้ว ดูโฉนด
+      <Art name="icon-house" /> สร้างตึกได้แล้ว!
     </Btn>
   ) : null;
 
@@ -252,20 +271,23 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
     return (
       <div className="stage center">
         {time}
-        <button type="button" className="dice" onClick={roll}>
-          <Dices />
-          <strong>ทอย</strong>
-        </button>
+        <div className="throw">
+          <Art name="rays" className="rays" />
+          <button type="button" className="dice" data-quiet="1" onClick={roll}>
+            <Art name="icon-dice" />
+            <strong>ทอยเลย!</strong>
+          </button>
+        </div>
         {me.inJail ? (
           <>
             <h2>คุณติดคุกอยู่</h2>
             <p className="hint">ทอยได้แต้มคู่ก็ออกได้ฟรี ทอยไปแล้ว {me.jailTurns} จาก 3 ครั้ง</p>
             <Btn className="wide" disabled={me.money < JAIL_FINE} onClick={() => send({ type: "payJail", playerId })}>
-              <KeyRound /> ประกันตัว {baht(JAIL_FINE)}
+              <Art name="icon-key" /> ประกันตัว {baht(JAIL_FINE)}
             </Btn>
             {me.jailCards > 0 ? (
               <Btn className="wide" onClick={() => send({ type: "useJailCard", playerId })}>
-                <Ticket /> ใช้บัตรพ้นโทษ (มี {me.jailCards})
+                <Art name="icon-ticket" /> ใช้บัตรพ้นโทษ (มี {me.jailCards})
               </Btn>
             ) : null}
           </>
@@ -282,6 +304,7 @@ function Stage({ state, me, session, openDeeds }: { state: GameState; me: Player
   return (
     <div className="stage center">
       {time}
+      <Hero player={me} />
       <h2>ทำอะไรอีกไหม?</h2>
       <p className="hint">คุณอยู่ช่อง {BOARD[me.position].name}</p>
       {build}
@@ -319,26 +342,43 @@ function App() {
     if (!kind) return;
     setTab("play");
     buzz([50, 60, 50]);
+    sound.play("your");
   }, [kind]);
+
+  // Money in and out is heard as well as seen.
+  const money = state && state.phase !== "lobby" ? me?.money : undefined;
+  const had = useRef(money);
+  useEffect(() => {
+    if (money !== undefined && had.current !== undefined && money !== had.current) sound.play(money > had.current ? "cash" : "spend");
+    had.current = money;
+  }, [money]);
+  useEffect(() => {
+    if (seated) sound.play("join");
+  }, [seated]);
+  const outcome = state?.phase === "finished" && !busy ? (state.winnerId === playerId ? "win" : "bust") : "";
+  useEffect(() => {
+    if (outcome) sound.play(outcome);
+  }, [outcome]);
+  useEffect(() => {
+    if (session.error) sound.play("error");
+  }, [session.error]);
 
   if (!state || !me) {
     if (session.returning)
       return (
         <div className="stage center full">
-          <h1>
-            เศรษฐี<b>สยาม</b>
-          </h1>
+          <Logo />
           <p className="hint">กำลังพากลับเข้าเกมเดิม…</p>
         </div>
       );
     return <Join session={session} />;
   }
 
-  const tabs: [Tab, string, ReactNode][] = [
-    ["play", "เล่น", <MapIcon />],
-    ["deeds", `โฉนด ${me.properties.length}`, <ScrollText />],
-    ["trade", "แลก", <Repeat2 />],
-    ["all", "ทุกคน", <Users />]
+  const tabs: [Tab, string, string][] = [
+    ["play", "เล่น", "icon-dice"],
+    ["deeds", `ที่ดิน ${me.properties.length}`, "icon-house"],
+    ["trade", "แลก", "icon-swap"],
+    ["all", "อันดับ", "icon-trophy"]
   ];
   const lobby = state.phase === "lobby";
   return (
@@ -369,7 +409,7 @@ function App() {
         <nav>
           {tabs.map(([key, label, icon]) => (
             <button key={key} type="button" aria-current={tab === key ? "page" : undefined} onClick={() => (buzz(8), setTab(key))}>
-              {icon}
+              <Art name={icon} />
               {label}
             </button>
           ))}

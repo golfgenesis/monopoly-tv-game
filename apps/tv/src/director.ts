@@ -1,4 +1,4 @@
-import { BOARD, type CardEffect, type GameFx, type GameState, type Player } from "@siamsetthi/rules";
+import { BOARD, groupMembers, ownable, type CardEffect, type GameFx, type GameState, type Player } from "@siamsetthi/rules";
 import { fxDuration, walkSteps } from "@siamsetthi/shared";
 import type { World } from "./world/world";
 
@@ -7,10 +7,19 @@ export interface Banner {
   title: string;
   sub?: string;
   color: string;
-  /** Whose moment this is: their face is shown. */
+  /** Whose moment this is: their character is shown. */
   playerId?: string;
-  /** Below the plaza, so the dice stay in view. */
-  low?: boolean;
+  icon?: string;
+  /** A ribbon across the board for a new turn, or a burst in the middle for everything else. */
+  look: "ribbon" | "burst";
+  /** How long it stays, in real ms. It animates itself in and out within this. */
+  ms: number;
+}
+
+/** A wash of light over the board. */
+export interface Flash {
+  id: number;
+  kind: "gold" | "white" | "red" | "police";
 }
 
 /** One line under the plaza saying what is happening. */
@@ -61,8 +70,9 @@ export interface View {
   card: { card: CardEffect; deck: "chance" | "community"; playerId: string } | null;
   banner: Banner | null;
   note: Note | null;
-  /** The dice are in the air: hide the total until they land. */
-  rolling: boolean;
+  /** What the dice added up to, from the moment they stop until the piece moves. */
+  total: { id: number; sum: number; doubles: boolean; ms: number } | null;
+  flash: Flash | null;
 }
 
 /**
@@ -73,13 +83,16 @@ export class Director {
   private queue: GameState[] = [];
   private running = false;
   private view: View | null = null;
-  private bannerId = 0;
+  /** The newest state that came in, performed or not. */
+  private latest: GameState | null = null;
+  private lastId = 0;
   private generation = 0;
 
   constructor(private world: World, private show: (view: View) => void) {}
 
   receive(state: GameState): void {
-    const before = this.queue[this.queue.length - 1] ?? this.view?.state;
+    const before = this.latest;
+    this.latest = state;
     const fresh = !before || before.roomCode !== state.roomCode;
     const restarted = before && before.phase !== "lobby" && state.phase === "lobby";
     // Joined mid-game, reconnected or reset: nothing to act out, just be there.
@@ -100,13 +113,14 @@ export class Director {
     this.world.interrupt();
     this.world.setPace(state.pace);
     this.world.sync(state);
-    this.emit({ state, busy: false, card: null, banner: null, note: null, rolling: false });
-    if (state.phase === "playing") this.world.rest(state);
-    else this.world.lobby();
+    this.emit({ state, busy: false, card: null, banner: null, note: null, total: null, flash: null });
+    this.world.rest(state);
   }
 
   private emit(patch: Partial<View>): void {
     this.view = { ...this.view!, ...patch };
+    const { banner, card, state } = this.view;
+    this.world.setNight(state.phase === "finished" ? 1 : card ? 0.9 : banner?.look === "burst" ? 0.8 : 0);
     this.show(this.view);
   }
 
@@ -126,12 +140,12 @@ export class Director {
       }
       this.world.setPace(next.pace);
       this.world.sync(next);
-      this.emit({ state: next, card: null, rolling: false });
+      this.emit({ state: next, card: null, total: null });
     }
     this.running = false;
     const state = this.view!.state;
     this.world.rest(state);
-    this.emit({ busy: false, banner: null, note: null });
+    this.emit({ busy: false, banner: null, note: null, flash: null });
   }
 
   /** Perform one effect and move the on-screen numbers at the moment it lands. */
@@ -143,9 +157,12 @@ export class Director {
       const players = this.view!.state.players.map((p): Player => (p.id === id ? { ...p, money: p.money + delta } : p));
       this.patch({ players });
     };
-    const banner = (title: string, color: string, sub?: string, playerId?: string) =>
-      this.emit({ banner: { id: (this.bannerId += 1), title, sub, color, playerId }, note: null });
     const total = fxDuration(fx);
+    const { tweens } = this.world;
+    const banner = (title: string, color: string, o: Partial<Omit<Banner, "id" | "title" | "color">> = {}) =>
+      this.emit({ banner: { look: "burst", ...o, id: (this.lastId += 1), title, color, ms: (o.ms ?? total) / tweens.speed }, note: null });
+    const flash = (kind: Flash["kind"]) => this.emit({ flash: { id: (this.lastId += 1), kind } });
+    if (this.view!.total) this.emit({ total: null });
     const note = noteFor(fx, next);
     if (note) this.emit({ note, banner: null });
     const show = this.world.perform(fx, next);
@@ -153,20 +170,27 @@ export class Director {
     switch (fx.kind) {
       case "start":
         this.patch({ ...next, currentPlayerId: null, turnEndsAt: null });
-        banner("เริ่มเกม!", SUN, next.maxRounds ? `เล่น ${next.maxRounds} รอบ ใครรวยสุดชนะ` : "คนสุดท้ายที่ยังไม่ล้มละลายชนะ");
+        await tweens.wait(900);
+        flash("gold");
+        banner("เริ่มเกม!", SUN, { icon: "dice", ms: total - 900, sub: next.maxRounds ? `เล่น ${next.maxRounds} รอบ ใครรวยสุดชนะ` : "คนสุดท้ายที่ยังไม่ล้มละลายชนะ" });
+        break;
+      case "lastRound":
+        this.patch({ round: next.round, activeCard: null, dice: null });
+        flash("red");
+        banner("รอบสุดท้าย!", "#ff5a68", { icon: "flag", sub: "จบรอบนี้ ใครรวยสุดชนะ" });
         break;
       case "turn": {
         const p = player(fx.playerId);
         this.patch({ currentPlayerId: fx.playerId, dice: null, round: next.round, activeCard: null });
-        if (p) banner(`ตาของ ${p.name}`, p.color, p.inJail ? "ยังอยู่ในคุก" : undefined, p.id);
+        if (p) banner(p.name, p.color, { look: "ribbon", playerId: p.id, sub: p.inJail ? "ถึงตาแล้ว แต่ยังอยู่ในคุก" : "ถึงตาแล้ว!" });
         break;
       }
       case "roll":
-        this.emit({ rolling: true, banner: null, note: null });
-        await this.world.tweens.wait(1650);
+        this.emit({ banner: null, note: null });
+        await tweens.wait(1650);
         this.patch({ dice: fx.dice, isDoubles: fx.doubles, rollCount: next.rollCount });
-        this.emit({ rolling: false });
-        if (fx.doubles) this.emit({ banner: { id: (this.bannerId += 1), title: "แต้มคู่!", color: SUN, low: true } });
+        if (fx.doubles) flash("gold");
+        this.emit({ total: { id: (this.lastId += 1), sum: fx.dice[0] + fx.dice[1], doubles: fx.doubles, ms: (total - 1650) / tweens.speed } });
         break;
       case "card":
         this.emit({ card: { card: fx.card, deck: fx.deck, playerId: fx.playerId }, banner: null, note: null });
@@ -175,12 +199,16 @@ export class Director {
         break;
       case "pay":
         money(fx.from, -fx.amount);
-        await this.world.tweens.wait(total * 0.5);
+        if (fx.from && fx.amount >= 1500) {
+          flash("red");
+          if (fx.reason === "rent") banner(`ค่าเช่า ${baht(fx.amount)}!`, "#ff5a68", { playerId: fx.from, sub: `จ่ายให้ ${player(fx.to!)?.name ?? ""}` });
+        }
+        await tweens.wait(total * 0.5);
         money(fx.to, fx.amount);
         break;
       case "buy":
         money(fx.playerId, -fx.amount);
-        await this.world.tweens.wait(520);
+        await tweens.wait(220);
         this.patch({
           ownership: { ...this.view!.state.ownership, [fx.tileId]: fx.playerId },
           players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, properties: [...p.properties, fx.tileId] } : p)),
@@ -188,17 +216,29 @@ export class Director {
           auction: null
         });
         break;
+      case "street": {
+        const p = player(fx.playerId);
+        await tweens.wait(200);
+        flash("gold");
+        const land = ownable(groupMembers(fx.group)[0].id)!.kind === "property";
+        if (p) banner(land ? "ครบสี!" : "ครบชุด!", p.color, { playerId: p.id, ms: total - 200, sub: land ? "ค่าเช่าคูณสอง สร้างบ้านได้แล้ว" : "ค่าเช่าขึ้นเต็มขั้น" });
+        break;
+      }
       case "build":
       case "sell":
         money(fx.playerId, fx.kind === "build" ? -fx.amount : fx.amount);
         this.patch({ buildings: { ...state.buildings, [fx.tileId]: fx.level } });
+        if (fx.kind === "build" && fx.level === 5) {
+          await tweens.wait(430);
+          flash("gold");
+        }
         break;
       case "mortgage":
         money(fx.playerId, fx.on ? fx.amount : -fx.amount);
         break;
       case "auctionOpen":
         this.patch({ auction: next.auction, pendingPurchaseTileId: null });
-        banner("ประมูล!", SUN, nameOf(fx.tileId));
+        banner("ประมูล!", SUN, { icon: "gavel", sub: nameOf(fx.tileId) });
         break;
       case "bid":
       case "pass":
@@ -206,25 +246,38 @@ export class Director {
         break;
       case "auctionEnd":
         this.emit({ banner: null });
-        if (!fx.winnerId) banner("ไม่มีใครประมูล", "#dde2ee");
+        if (!fx.winnerId) banner("ไม่มีใครเอา", "#b9c4e6", { icon: "gavel" });
         break;
       case "offer":
         this.patch({ trade: next.trade });
         break;
       case "tradeEnd":
+        if (fx.accepted && state.trade) {
+          const { fromId, toId, offerCash, requestCash } = state.trade;
+          money(fromId, requestCash - offerCash);
+          money(toId, offerCash - requestCash);
+        }
         this.patch({ trade: null });
-        banner(fx.accepted ? "ตกลงแลกเปลี่ยน!" : "ไม่รับข้อเสนอ", fx.accepted ? "#5fe0a0" : "#ff8d96");
+        if (fx.accepted) banner("ตกลง!", "#3fdc8c", { icon: "swap", sub: `${player(fx.fromId)?.name} แลกกับ ${player(fx.toId)?.name}` });
+        else banner("ไม่แลก!", "#ff7a86", { icon: "swap", ms: total * 0.4 });
         break;
       case "bankrupt":
-        banner("ล้มละลาย!", "#ff8d96", player(fx.playerId)?.name, fx.playerId);
+        banner("ล้มละลาย!", "#ff5a68", { playerId: fx.playerId, sub: player(fx.playerId)?.name });
         this.patch({ players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, status: "bankrupt", money: 0 } : p)) });
+        await tweens.wait(690);
+        flash("red");
+        break;
+      case "win":
+        flash("gold");
+        banner("จบเกม!", SUN, { icon: "trophy", sub: fx.byRounds ? "ครบรอบแล้ว มาดูกันว่าใครรวยสุด" : "เหลือเศรษฐีคนสุดท้าย" });
         break;
       case "jailOut":
         this.patch({ players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, inJail: false } : p)) });
         break;
       case "move":
         if (fx.mode === "jail") {
-          banner("เข้าคุก!", "#ff8d96", player(fx.playerId)?.name, fx.playerId);
+          flash("police");
+          banner("เข้าคุก!", "#ff5a68", { playerId: fx.playerId, sub: player(fx.playerId)?.name });
           await show;
           this.patch({ players: this.view!.state.players.map((p) => (p.id === fx.playerId ? { ...p, inJail: true } : p)) });
         }

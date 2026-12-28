@@ -37,13 +37,13 @@ export class Kit {
   constructor(private o: { soft?: boolean; shade?: number } = {}) {}
 
   /** Everything added inside `build` is placed relative to this spot. `y` is always the base of a part. */
-  at(x: number, y: number, z: number, build: () => void, o: { ry?: number; s?: number; sy?: number; sz?: number } = {}): this {
+  at(x: number, y: number, z: number, build: () => void, o: { rx?: number; ry?: number; rz?: number; s?: number; sy?: number; sz?: number } = {}): this {
     const outer = this.frame.clone();
     const s = o.s ?? 1;
     this.frame.multiply(
       new THREE.Matrix4().compose(
         new THREE.Vector3(x, y, z),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, o.ry ?? 0, 0)),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx ?? 0, o.ry ?? 0, o.rz ?? 0, "YXZ")),
         new THREE.Vector3(s, s * (o.sy ?? 1), s * (o.sz ?? 1))
       )
     );

@@ -42,10 +42,15 @@ export function Money({ value }: { value: number }) {
     if (from === value) return;
     setWay(value > from ? "up" : "down");
     const t0 = performance.now();
+    let drawn = 0;
     let raf = requestAnimationFrame(function step(now) {
       const t = Math.min(1, (now - t0) / 650);
       current.current = Math.round(from + (value - from) * (1 - (1 - t) ** 3));
-      setShown(current.current);
+      // Outlined text is slow to redraw on a TV; twenty times a second still reads as rolling.
+      if (t === 1 || now - drawn > 48) {
+        drawn = now;
+        setShown(current.current);
+      }
       if (t < 1) raf = requestAnimationFrame(step);
     });
     const calm = setTimeout(() => setWay(""), 1100);

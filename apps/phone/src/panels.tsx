@@ -17,6 +17,7 @@ import {
   type Player
 } from "@siamsetthi/rules";
 import { Art, Face, baht } from "@siamsetthi/shared/src/ui";
+import { sound } from "./sound";
 
 export type Send = (action: GameAction) => void;
 
@@ -244,6 +245,7 @@ export function Offer({ state, me, send }: { state: GameState; me: Player; send:
 
 export function Everyone({ state, me, onLeave }: { state: GameState; me: Player; onLeave: () => void }) {
   const [sure, setSure] = useState(false);
+  const [loud, setLoud] = useState(sound.on);
   const ranked = [...state.players].sort((a, b) => netWorth(state, b) - netWorth(state, a));
   return (
     <div className="everyone">
@@ -278,6 +280,9 @@ export function Everyone({ state, me, onLeave }: { state: GameState; me: Player;
           </li>
         ))}
       </ul>
+      <Btn className="wide" onClick={() => setLoud(sound.toggle())}>
+        เสียงบนมือถือ: {loud ? "เปิด" : "ปิด"}
+      </Btn>
       <Btn tone="quiet" className="wide" onClick={() => (sure ? onLeave() : setSure(true))}>
         {sure ? (state.phase === "playing" ? "กดอีกครั้ง บอทจะเล่นแทนคุณจนจบ" : "กดอีกครั้งเพื่อออก") : "ออกจากเกม"}
       </Btn>

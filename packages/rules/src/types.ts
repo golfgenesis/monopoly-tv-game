@@ -127,6 +127,8 @@ export interface GameEvent {
  */
 export type GameFx =
   | { kind: "start" }
+  /** The final round of a game with a round limit begins. Comes before that round's first turn. */
+  | { kind: "lastRound" }
   | { kind: "turn"; playerId: string }
   | { kind: "roll"; playerId: string; dice: [number, number]; doubles: boolean }
   | { kind: "move"; playerId: string; from: number; to: number; mode: "walk" | "fly" | "jail" }
@@ -141,6 +143,8 @@ export type GameFx =
     }
   | { kind: "card"; playerId: string; deck: "chance" | "community"; card: CardEffect }
   | { kind: "buy"; playerId: string; tileId: string; amount: number; auction: boolean }
+  /** The player now holds every deed of this colour. Follows the buy or trade that did it. */
+  | { kind: "street"; playerId: string; group: GroupId }
   | { kind: "build"; playerId: string; tileId: string; level: number; amount: number }
   | { kind: "sell"; playerId: string; tileId: string; level: number; amount: number }
   | { kind: "mortgage"; playerId: string; tileId: string; amount: number; on: boolean }

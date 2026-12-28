@@ -11,7 +11,8 @@ import { sound } from "./audio";
 import { Director, type View } from "./director";
 import { Lobby } from "./hud/Lobby";
 import { AssetsPanel, ManagePanel, MenuPanel, ResumePanel, RulesPanel, SettingsPanel, TradePanel } from "./hud/Panels";
-import { BannerView, Table, Winner, actorOf, type PanelName } from "./hud/Table";
+import { Logo } from "./hud/parts";
+import { BannerView, FlashView, Table, Total, Winner, actorOf, type PanelName } from "./hud/Table";
 import { useRemote } from "./hud/remote";
 import { connectHost } from "./net";
 import { loadSettings, saveSettings, type TvSettings } from "./settings";
@@ -73,11 +74,10 @@ function App() {
   /* the 3D world, then the connection that feeds it */
   useEffect(() => {
     let gone = false;
-    World.create(canvas.current!, { onCue: (cue, strength) => sound.play(cue, strength) })
+    World.create(canvas.current!, { onCue: (name, hit) => sound.play(name, hit) })
       .then((created) => {
         if (gone) return created.dispose();
         world.current = created;
-        created.setCinematic(settings.cinematic);
         const director = new Director(created, setView);
         (window as unknown as { SIAM: unknown }).SIAM = { world: created, host, director };
 
@@ -138,21 +138,25 @@ function App() {
   // the board picture is drawn in real screen pixels, so it must follow the stage
   useEffect(() => world.current?.resize(), [scale]);
   useEffect(() => sound.set(settings), [settings.sound, settings.music]);
-  useEffect(() => world.current?.setCinematic(settings.cinematic), [settings.cinematic, ready]);
   useEffect(() => {
     if (roomCode) link.emit("hostSetPace", { roomCode, pace: settings.pace });
   }, [settings.pace]);
 
   const phase = state?.phase;
   const tense = Boolean(state?.auction);
-  useEffect(() => sound.setMood(phase === "playing" ? (tense ? "tense" : "play") : "lobby"), [phase, tense]);
+  const last = Boolean(state?.maxRounds && state.round >= state.maxRounds);
+  useEffect(() => sound.setMood(phase === "playing" ? (tense ? "tense" : "play") : "lobby", last), [phase, tense, last]);
   const crowd = state?.players.length ?? 0;
   const lastCrowd = useRef(0);
   useEffect(() => {
-    if (phase === "lobby" && crowd > lastCrowd.current) sound.play("join");
+    if (phase === "lobby" && crowd > lastCrowd.current) sound.play("join", { rate: 1 + crowd * 0.04 });
+    if (phase === "lobby" && crowd < lastCrowd.current) sound.play("back");
     lastCrowd.current = crowd;
   }, [crowd, phase]);
 
+  useEffect(() => {
+    if (panel) sound.play("open");
+  }, [panel]);
   useEffect(() => {
     if (panel !== "settings") return;
     const read = () => {
@@ -210,7 +214,13 @@ function App() {
         <Table view={view} skew={skew} send={send} open={setPanel} qr={qr} connected={connected} />
       ) : null}
       {state && view && phase === "finished" && !view.busy ? <Winner state={state} again={reset} /> : null}
-      {view ? <BannerView banner={view.banner} state={view.state} /> : null}
+      {view ? (
+        <>
+          <FlashView flash={view.flash} />
+          <Total total={view.total} />
+          <BannerView banner={view.banner} state={view.state} />
+        </>
+      ) : null}
 
       {panel === "menu" ? <MenuPanel onClose={() => setPanel(null)} open={setPanel} restart={reset} exit={host.exit} /> : null}
       {panel === "settings" ? <SettingsPanel settings={settings} update={update} stats={stats} onClose={() => setPanel(null)} /> : null}
@@ -234,9 +244,7 @@ function App() {
       ) : null}
       {!state && !asking ? (
         <div className="splash">
-          <h1>
-            เศรษฐี<b>สยาม</b>
-          </h1>
+          <Logo />
           <p>{failure ? `เปิดภาพกระดานไม่ได้: ${failure}` : ready && !connected ? "กำลังต่อเซิร์ฟเวอร์เกม…" : "กำลังจัดกระดาน…"}</p>
         </div>
       ) : null}

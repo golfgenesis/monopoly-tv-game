@@ -2,7 +2,7 @@ import { BOARD } from "@siamsetthi/rules";
 
 /**
  * Board geometry. The board is seen from straight above through a shifted lens
- * (see camera.ts), so the ground is a flat, undistorted plan: 1 unit is exactly
+ * (see lens.ts), so the ground is a flat, undistorted plan: 1 unit is exactly
  * 100 px of the 1080p picture and every label is as sharp as print, while
  * anything with height still leans up the screen and shows its front.
  *
@@ -10,7 +10,7 @@ import { BOARD } from "@siamsetthi/rules";
  * middle of the board and y = 0 is the face of a tile.
  */
 export const VIEW = { w: 16, h: 10.8 };
-/** The painted picture reaches a little past the view, so a camera shake never finds its edge. */
+/** The painted picture reaches a little past the view on every side. */
 export const PICTURE = { w: 16.64, h: 11.232 };
 export const RING = { w: 15.6, h: 10.4 };
 export const CORNER = { w: 1.74, d: 1.5 };

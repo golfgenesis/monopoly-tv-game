@@ -6,6 +6,8 @@ import { shadowMesh } from "./shadow";
 import { ease } from "./tween";
 
 const SIZE = 0.66;
+/** Shown bigger than life: the board stays in full view, and the room must read them from the sofa. */
+const BIG = 1.4;
 /** Radius of the ring that keeps the dice on the plaza. */
 const REACH = 1.42;
 const STEP = 1 / 60;
@@ -153,11 +155,16 @@ export class Dice {
   constructor(environment: THREE.Texture) {
     const geometry = diceGeometry();
     this.meshes = [
-      ["#ff4757", "#ffffff", "#ffe270"],
-      ["#ffffff", "#17203f", "#ff4757"]
+      ["#f0142d", "#ffffff", "#ffe270"],
+      ["#ffffff", "#17203f", "#f0142d"]
     ].map(([paper, pip, one]) => {
       const map = diceTexture(paper, pip, one);
       const material = new THREE.MeshStandardMaterial({ map, roughness: 0.24, envMap: environment, envMapIntensity: 0.55 });
+      // Seen from this steep the front is as big as the top: darken the sides, so the top is the face you read.
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying float vUp;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvUp = normalize(mat3(modelMatrix) * objectNormal).y;");
+        shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vUp;").replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.rgb *= mix(0.5, 1.0, smoothstep(0.25, 0.85, vUp));");
+      };
       const mesh = new THREE.Mesh(geometry, material);
       mesh.visible = false;
       this.group.add(mesh);
@@ -165,7 +172,7 @@ export class Dice {
     });
     this.group.add(...this.shadows);
     this.group.position.set(PLAZA.x, GROUND, PLAZA.z + 0.05);
-    this.group.scale.set(1, SQUASH, SQUASH);
+    this.group.scale.set(BIG, BIG * SQUASH, BIG * SQUASH);
     this.hide();
   }
 

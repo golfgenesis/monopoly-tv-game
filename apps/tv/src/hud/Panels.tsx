@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { DoorOpen, Hammer, HelpCircle, LogOut, Minus, Play, Plus, Repeat2, RotateCcw, ScrollText, Settings as Cog } from "lucide-react";
+import { Minus, Plus } from "lucide-react";
 import {
   GROUPS,
   canBuildOn,
@@ -15,16 +15,15 @@ import {
   type Player
 } from "@siamsetthi/rules";
 import type { TvSettings } from "../settings";
-import { Art, Btn, Face, baht } from "./parts";
+import { sound } from "../audio";
+import { Art, Btn, Face, Plaque, baht, type Icon } from "./parts";
 import type { PanelName, Send } from "./Table";
 
-function Panel({ title, icon, onClose, children, wide }: { title: string; icon: ReactNode; onClose: () => void; children: ReactNode; wide?: boolean }) {
+function Panel({ title, icon, onClose, children, wide }: { title: string; icon?: Icon; onClose: () => void; children: ReactNode; wide?: boolean }) {
   return (
     <div className="veil" data-scope data-panel>
       <div className={`sheet dialog ${wide ? "wide" : ""}`}>
-        <h2>
-          {icon} {title}
-        </h2>
+        <Plaque icon={icon}>{title}</Plaque>
         {children}
         <Btn tone="quiet" className="close" onClick={onClose}>
           ปิด
@@ -41,26 +40,26 @@ const deedsOf = (p: Player) => p.properties.map((id) => ownable(id)).filter((t):
 export function MenuPanel({ onClose, open, restart, exit }: { onClose: () => void; open: (p: PanelName) => void; restart: () => void; exit: (() => void) | null }) {
   const [sure, setSure] = useState(false);
   return (
-    <Panel title="เมนู" icon={null} onClose={onClose}>
+    <Panel title="พักเกม" onClose={onClose}>
       <div className="stack">
-        <Btn tone="go" auto onClick={onClose}>
-          <Play fill="currentColor" /> เล่นต่อ
+        <Btn tone="go" icon="dice" auto onClick={onClose}>
+          เล่นต่อ
         </Btn>
-        <Btn onClick={() => open("assets")}>
-          <ScrollText /> ใครมีอะไรบ้าง
+        <Btn icon="house" onClick={() => open("assets")}>
+          ใครมีอะไรบ้าง
         </Btn>
-        <Btn onClick={() => open("rules")}>
-          <HelpCircle /> วิธีเล่น
+        <Btn icon="book" onClick={() => open("rules")}>
+          วิธีเล่น
         </Btn>
-        <Btn onClick={() => open("settings")}>
-          <Cog /> ตั้งค่า
+        <Btn icon="gear" onClick={() => open("settings")}>
+          ตั้งค่า
         </Btn>
-        <Btn tone={sure ? "no" : undefined} onClick={() => (sure ? restart() : setSure(true))}>
-          <RotateCcw /> {sure ? "กดอีกครั้งเพื่อเลิกเกมนี้" : "กลับหน้าเริ่มเกม"}
+        <Btn icon="flag" tone={sure ? "no" : undefined} onClick={() => (sure ? restart() : setSure(true))}>
+          {sure ? "กดอีกครั้งเพื่อเลิกเกมนี้" : "กลับหน้าเริ่มเกม"}
         </Btn>
         {exit ? (
-          <Btn onClick={exit}>
-            <LogOut /> ออกจากแอป
+          <Btn icon="door" onClick={exit}>
+            ออกจากแอป
           </Btn>
         ) : null}
       </div>
@@ -72,14 +71,14 @@ export function ResumePanel({ onResume, onNew }: { onResume: () => void; onNew: 
   return (
     <div className="veil" data-scope data-panel>
       <div className="sheet dialog">
-        <h2>มีเกมที่เล่นค้างไว้</h2>
+        <Plaque icon="dice">มีเกมที่เล่นค้างไว้</Plaque>
         <p className="lead">เงินและที่ดินของทุกคนยังอยู่ครบ มือถือที่เคยเข้าจะกลับมาเองเมื่อเปิดหน้าเกม</p>
         <div className="stack">
-          <Btn tone="go" auto onClick={onResume}>
-            <Play fill="currentColor" /> เล่นต่อ
+          <Btn tone="go" icon="dice" auto onClick={onResume}>
+            เล่นต่อ
           </Btn>
-          <Btn onClick={onNew}>
-            <DoorOpen /> เริ่มเกมใหม่
+          <Btn icon="flag" onClick={onNew}>
+            เริ่มเกมใหม่
           </Btn>
         </div>
       </div>
@@ -90,6 +89,8 @@ export function ResumePanel({ onResume, onNew }: { onResume: () => void; onNew: 
 /* -------------------------------- settings -------------------------------- */
 
 const PACES: [number, string][] = [[1, "ปกติ"], [1.6, "เร็ว"], [2.6, "เร็วมาก"]];
+const LEVELS: [number, string][] = [[2, "ปกติ"], [3, "ดัง"], [0, "ปิด"], [1, "เบา"]];
+
 export function SettingsPanel({ settings, update, onClose, stats }: { settings: TvSettings; update: (p: Partial<TvSettings>) => void; onClose: () => void; stats: string }) {
   const cycle = <T,>(list: [T, string][], value: T): T => list[(list.findIndex(([v]) => v === value) + 1) % list.length][0];
   const row = (label: string, note: string, control: ReactNode) => (
@@ -101,16 +102,24 @@ export function SettingsPanel({ settings, update, onClose, stats }: { settings: 
       {control}
     </div>
   );
-  const toggle = (key: "sound" | "music" | "cinematic", auto?: boolean) => (
-    <Btn tone={settings[key] ? "go" : undefined} auto={auto} className="switch" onClick={() => update({ [key]: !settings[key] })}>
-      {settings[key] ? "เปิด" : "ปิด"}
+  const level = (key: "sound" | "music", auto?: boolean) => (
+    <Btn
+      tone={settings[key] ? "go" : undefined}
+      auto={auto}
+      className="switch"
+      onClick={() => {
+        update({ [key]: cycle(LEVELS, settings[key]) });
+        // let them hear what they picked
+        if (key === "sound") setTimeout(() => sound.play("cash"), 60);
+      }}
+    >
+      {LEVELS.find(([v]) => v === settings[key])?.[1] ?? "ปกติ"}
     </Btn>
   );
   return (
-    <Panel title="ตั้งค่า" icon={<Cog />} onClose={onClose}>
-      {row("เสียงเอฟเฟกต์", "ลูกเต๋า เหรียญ ตึก", toggle("sound", true))}
-      {row("ดนตรี", "เพลงคลอระหว่างเล่น", toggle("music"))}
-      {row("กล้องเคลื่อนไหว", "ปิดถ้าดูแล้วเวียนหัว", toggle("cinematic"))}
+    <Panel title="ตั้งค่า" icon="gear" onClose={onClose}>
+      {row("เสียงเอฟเฟกต์", "ลูกเต๋า เหรียญ ตึก", level("sound", true))}
+      {row("ดนตรี", "เพลงคลอระหว่างเล่น", level("music"))}
       {row("ความเร็วเกม", "ความเร็วแอนิเมชันและบอท", <Btn onClick={() => update({ pace: cycle(PACES, settings.pace) })}>{PACES.find(([v]) => v === settings.pace)?.[1] ?? "ปกติ"}</Btn>)}
       {row(
         "ขนาดภาพ",
@@ -143,7 +152,7 @@ const RULES: [string, string, string][] = [
 
 export function RulesPanel({ onClose, maxRounds }: { onClose: () => void; maxRounds: number }) {
   return (
-    <Panel title="วิธีเล่น" icon={<HelpCircle />} onClose={onClose} wide>
+    <Panel title="วิธีเล่น" icon="book" onClose={onClose} wide>
       <ul className="rules">
         {RULES.map(([art, title, body]) => (
           <li key={title}>
@@ -166,7 +175,7 @@ export function RulesPanel({ onClose, maxRounds }: { onClose: () => void; maxRou
 
 export function AssetsPanel({ state, onClose }: { state: GameState; onClose: () => void }) {
   return (
-    <Panel title="ใครมีอะไรบ้าง" icon={<ScrollText />} onClose={onClose} wide>
+    <Panel title="ใครมีอะไรบ้าง" icon="house" onClose={onClose} wide>
       <div className="assets" data-count={state.players.length}>
         {state.players.map((p) => (
           <section key={p.id} style={{ ["--c" as string]: p.color }}>
@@ -199,7 +208,7 @@ export function ManagePanel({ state, me, send, onClose }: { state: GameState; me
   const playerId = me.id;
   const deeds = deedsOf(me).sort((a, b) => a.price - b.price);
   return (
-    <Panel title={`ทรัพย์สินของ ${me.name} · เงินสด ${baht(me.money)}`} icon={<Hammer />} onClose={onClose} wide>
+    <Panel title={`ทรัพย์สินของ ${me.name} · เงินสด ${baht(me.money)}`} icon="hammer" onClose={onClose} wide>
       <ul className="manage">
         {deeds.map((t) => {
           const level = state.buildings[t.id] ?? 0;
@@ -290,7 +299,7 @@ export function TradePanel({ state, me, send, onClose }: { state: GameState; me:
   );
   const empty = !give.length && !want.length && !giveCash && !wantCash;
   return (
-    <Panel title="ยื่นข้อเสนอแลกเปลี่ยน" icon={<Repeat2 />} onClose={onClose} wide>
+    <Panel title="ยื่นข้อเสนอแลกเปลี่ยน" icon="swap" onClose={onClose} wide>
       <div className="partners">
         {others.map((p, i) => (
           <button

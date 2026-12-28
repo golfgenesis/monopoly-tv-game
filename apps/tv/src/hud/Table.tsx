@@ -1,9 +1,9 @@
-import { useEffect, type ReactNode } from "react";
-import { Crown, Dices, HandCoins, Hammer, KeyRound, Menu, Repeat2, SkipForward, Smartphone, Ticket, Unplug, WifiOff } from "lucide-react";
+import { useEffect, useMemo, type ReactNode } from "react";
+import { Menu, Smartphone, Unplug, WifiOff } from "lucide-react";
 import { GROUPS, JAIL_FINE, BOARD, netWorth, ownable, type GameAction, type GameState, type GroupId, type Player } from "@siamsetthi/rules";
 import { sound } from "../audio";
-import type { Banner, View } from "../director";
-import { Art, Btn, Deed, Face, Money, baht, useSecondsLeft } from "./parts";
+import type { Banner, Flash, View } from "../director";
+import { Art, Btn, CountUp, Deed, Face, Money, Plaque, Rays, baht, useFloats, useSecondsLeft } from "./parts";
 
 export type Send = (playerId: string, action: GameAction) => void;
 export type PanelName = "menu" | "settings" | "rules" | "assets" | "manage" | "trade";
@@ -41,12 +41,19 @@ function Streets({ player, state }: { player: Player; state: GameState }) {
   );
 }
 
-function Plate({ player, state, current, leader, clock }: { player: Player; state: GameState; current: boolean; leader: boolean; clock: ReactNode }) {
+function Plate({ player, state, current, rank, clock }: { player: Player; state: GameState; current: boolean; rank: number; clock: ReactNode }) {
+  const floats = useFloats(player.money);
+  const out = player.status === "bankrupt";
   return (
     <li className={`plate ${current ? "current" : ""} ${player.status}`} style={color(player.color)}>
       <span className="who">
-        <Face player={player} size={84} />
-        {leader ? <Crown size={34} fill="currentColor" className="crown" /> : null}
+        <Art name={`token-${player.avatar}`} />
+        {rank && player.online && !player.inJail ? (
+          <b key={rank} className={`place p${rank}`}>
+            {rank}
+          </b>
+        ) : null}
+        {rank === 1 ? <Art name="icon-crown" className="crown" /> : null}
         {!player.online ? (
           <small>
             <Unplug size={17} /> หลุด
@@ -57,10 +64,16 @@ function Plate({ player, state, current, leader, clock }: { player: Player; stat
       </span>
       <div>
         <strong>{player.name}</strong>
-        {player.status === "bankrupt" ? <em className="money">ล้มละลาย</em> : <Money value={player.money} />}
+        {out ? <em className="money">ล้มละลาย</em> : <Money value={player.money} />}
         <Streets player={player} state={state} />
       </div>
       {clock}
+      {floats.map(({ id, by }) => (
+        <span key={id} className={`float ${by > 0 ? "up" : "down"}`}>
+          {by > 0 ? "+" : "−"}
+          {baht(Math.abs(by))}
+        </span>
+      ))}
     </li>
   );
 }
@@ -70,7 +83,7 @@ function Clock({ deadline, total, skew }: { deadline: number | null; total: numb
   const left = useSecondsLeft(deadline, skew);
   const whole = left === null ? null : Math.ceil(left);
   useEffect(() => {
-    if (whole !== null && whole > 0 && whole <= 5) sound.play("tick");
+    if (whole !== null && whole > 0 && whole <= 10) sound.play(whole <= 5 ? "hurry" : "tick", { gain: whole <= 5 ? 1 : 0.5 });
   }, [whole]);
   if (left === null || whole === null) return null;
   return (
@@ -91,16 +104,50 @@ function promptFor(state: GameState, actor: Player): string {
   return "จะจัดการทรัพย์สินหรือจบตา?";
 }
 
+/** Big news. Each kind animates itself in and out within the time the show gives it. */
 export function BannerView({ banner, state }: { banner: Banner | null; state: GameState }) {
   if (!banner) return null;
   const player = state.players.find((p) => p.id === banner.playerId);
+  const time = { animationDuration: `${banner.ms}ms` };
+  const picture = player ? <Art name={`token-${player.avatar}`} className="hero" /> : banner.icon ? <Art name={`icon-${banner.icon}`} className="hero" /> : null;
+  if (banner.look === "ribbon")
+    return (
+      <div key={banner.id} className="ribbon" style={{ ...color(banner.color), ...time }}>
+        <i style={time} />
+        {picture}
+        <p style={time}>
+          <small>{banner.sub}</small>
+          <strong>{banner.title}</strong>
+        </p>
+      </div>
+    );
   return (
-    <div key={banner.id} className={`banner ${banner.low ? "low" : ""}`} style={color(banner.color)}>
-      {player ? <Face player={player} size={132} /> : null}
-      <p>
-        <strong>{banner.title}</strong>
-        {banner.sub ? <small>{banner.sub}</small> : null}
-      </p>
+    <div key={banner.id} className="boom" style={{ ...color(banner.color), ...time }}>
+      <Rays />
+      {picture}
+      <strong className={banner.title.length > 11 ? "long" : ""}>{banner.title}</strong>
+      {banner.sub ? <small>{banner.sub}</small> : null}
+    </div>
+  );
+}
+
+/** What the dice add up to, too big to miss. */
+export function Total({ total }: { total: View["total"] }) {
+  if (!total) return null;
+  return (
+    <div key={total.id} className={`total ${total.doubles ? "doubles" : ""}`} style={{ animationDuration: `${total.ms}ms` }}>
+      <b>{total.sum}</b>
+      {total.doubles ? <small>แต้มคู่!</small> : null}
+    </div>
+  );
+}
+
+export function FlashView({ flash }: { flash: Flash | null }) {
+  if (!flash) return null;
+  return (
+    <div key={flash.id} className={`flash ${flash.kind}`}>
+      <i />
+      <i />
     </div>
   );
 }
@@ -153,8 +200,8 @@ function waysFor(state: GameState, me: Player, send: Send, open: Open): Ways {
   }
 
   const manage = (
-    <Btn onClick={() => open("manage")}>
-      <Hammer /> ทรัพย์สิน
+    <Btn icon="hammer" onClick={() => open("manage")}>
+      ทรัพย์สิน
     </Btn>
   );
   const tile = ownable(state.pendingPurchaseTileId);
@@ -164,11 +211,11 @@ function waysFor(state: GameState, me: Player, send: Send, open: Open): Ways {
       hint: short ? `เงินขาดอีก ${baht(tile.price - me.money)}` : `คุณมี ${baht(me.money)}`,
       buttons: (
         <>
-          <Btn tone="go" auto disabled={short} onClick={act({ type: "buyTile", playerId })}>
-            <HandCoins /> ซื้อ {baht(tile.price)}
+          <Btn tone="go" icon="coins" auto disabled={short} onClick={act({ type: "buyTile", playerId })}>
+            ซื้อ {baht(tile.price)}
           </Btn>
-          <Btn auto={short} onClick={act({ type: "skipBuy", playerId })}>
-            <SkipForward /> ปล่อยประมูล
+          <Btn icon="gavel" auto={short} onClick={act({ type: "skipBuy", playerId })}>
+            ปล่อยประมูล
           </Btn>
           {short && me.properties.length ? manage : null}
         </>
@@ -181,15 +228,15 @@ function waysFor(state: GameState, me: Player, send: Send, open: Open): Ways {
       hint: `ติดคุกอยู่ ทอยไปแล้ว ${me.jailTurns} จาก 3 ครั้ง`,
       buttons: (
         <>
-          <Btn tone="go" auto onClick={roll}>
-            <Dices /> ทอยหาแต้มคู่
+          <Btn tone="go" icon="dice" auto onClick={roll}>
+            ทอยหาแต้มคู่
           </Btn>
-          <Btn disabled={me.money < JAIL_FINE} onClick={act({ type: "payJail", playerId })}>
-            <KeyRound /> ประกันตัว {baht(JAIL_FINE)}
+          <Btn icon="key" disabled={me.money < JAIL_FINE} onClick={act({ type: "payJail", playerId })}>
+            ประกันตัว {baht(JAIL_FINE)}
           </Btn>
           {me.jailCards > 0 ? (
-            <Btn onClick={act({ type: "useJailCard", playerId })}>
-              <Ticket /> ใช้บัตรพ้นโทษ
+            <Btn icon="ticket" onClick={act({ type: "useJailCard", playerId })}>
+              ใช้บัตรพ้นโทษ
             </Btn>
           ) : null}
         </>
@@ -199,8 +246,8 @@ function waysFor(state: GameState, me: Player, send: Send, open: Open): Ways {
   const more = (
     <>
       {me.properties.length ? manage : null}
-      <Btn onClick={() => open("trade")}>
-        <Repeat2 /> แลกเปลี่ยน
+      <Btn icon="swap" onClick={() => open("trade")}>
+        แลกเปลี่ยน
       </Btn>
     </>
   );
@@ -209,8 +256,8 @@ function waysFor(state: GameState, me: Player, send: Send, open: Open): Ways {
         hint: state.doublesCount > 0 ? "แต้มคู่! ได้ทอยอีกครั้ง" : "ถึงตาคุณแล้ว",
         buttons: (
           <>
-            <Btn tone="go" auto onClick={roll}>
-              <Dices /> ทอยลูกเต๋า
+            <Btn tone="go" icon="dice" auto className="roll" onClick={roll}>
+              ทอยลูกเต๋า
             </Btn>
             {more}
           </>
@@ -235,7 +282,7 @@ function Answer({ state, actor, ways, busy }: { state: GameState; actor: Player 
     <footer className="answer">
       {actor && !busy ? (
         <p>
-          <Face player={actor} size={68} />
+          <Face player={actor} size={76} />
           <span>
             <strong>{actor.name}</strong>
             <small>{ways ? ways.hint : promptFor(state, actor)}</small>
@@ -254,18 +301,20 @@ function Auction({ state, answer }: { state: GameState; answer: ReactNode }) {
   const high = state.players.find((p) => p.id === a.highBidderId);
   return (
     <section className="sheet auction">
+      <Plaque icon="gavel">ประมูล</Plaque>
       <div className="lot">
         <Deed tile={ownable(a.tileId)!} state={state} compact />
-        <div className="bid" style={color(high?.color)}>
-          <small>{high ? `${high.name} ให้สูงสุด` : "ประมูลอยู่ ยังไม่มีใครเสนอ"}</small>
+        <div className="bid" style={color(high?.color ?? "#5a78f0")}>
+          <small>{high ? `${high.name} ให้สูงสุด` : "ใครจะเปิดราคา?"}</small>
           <b key={a.highBid}>{high ? baht(a.highBid) : "฿—"}</b>
           <ul>
             {a.order.map((id) => {
               const p = state.players.find((x) => x.id === id)!;
+              const gone = a.passed.includes(id);
               return (
-                <li key={id} className={`${a.passed.includes(id) ? "passed" : ""} ${a.currentBidderId === id ? "now" : ""}`} style={color(p.color)}>
-                  <Face player={p} size={72} />
-                  <small>{a.passed.includes(id) ? "ถอนตัว" : id === a.highBidderId ? "นำอยู่" : p.name}</small>
+                <li key={id} className={`${gone ? "passed" : ""} ${a.currentBidderId === id ? "now" : ""} ${id === a.highBidderId ? "top" : ""}`} style={color(p.color)}>
+                  <Art name={`token-${p.avatar}`} />
+                  <small>{gone ? "ถอนตัว" : id === a.highBidderId ? "นำอยู่" : p.name}</small>
                 </li>
               );
             })}
@@ -281,10 +330,15 @@ function Side({ player, props, cash }: { player: Player; props: string[]; cash: 
   return (
     <div className="give" style={color(player.color)}>
       <header>
-        <Face player={player} size={64} /> {player.name} ให้
+        <Art name={`token-${player.avatar}`} />
+        <strong>{player.name} ให้</strong>
       </header>
       <ul>
-        {cash > 0 ? <li className="cash">{baht(cash)}</li> : null}
+        {cash > 0 ? (
+          <li className="cash">
+            <Art name="icon-coins" /> {baht(cash)}
+          </li>
+        ) : null}
         {props.map((id) => (
           <li key={id} style={{ ["--g" as string]: GROUPS[ownable(id)!.group].color }}>
             {ownable(id)!.name}
@@ -303,10 +357,10 @@ function Trade({ state, answer }: { state: GameState; answer: ReactNode }) {
   if (!from || !to) return null;
   return (
     <section className="sheet trade">
-      <h2>{from.name} ขอแลกเปลี่ยน</h2>
+      <Plaque icon="swap">{from.name} ขอแลกเปลี่ยน</Plaque>
       <div className="swap">
         <Side player={from} props={t.offerProps} cash={t.offerCash} />
-        <Repeat2 size={52} />
+        <Art name="icon-swap" className="between" />
         <Side player={to} props={t.requestProps} cash={t.requestCash} />
       </div>
       {answer}
@@ -316,25 +370,51 @@ function Trade({ state, answer }: { state: GameState; answer: ReactNode }) {
 
 /* ---------------------------------- table --------------------------------- */
 
+function Round({ state }: { state: GameState }) {
+  const { round, maxRounds } = state;
+  const left = maxRounds - round;
+  const late = maxRounds > 0 && left <= 2;
+  return (
+    <div className={`round ${late ? "late" : ""}`}>
+      <p>
+        {late ? (left ? `เหลืออีก ${left + 1} รอบ` : "รอบสุดท้าย!") : "รอบที่"}
+        <b>
+          {round}
+          {maxRounds ? <small>/{maxRounds}</small> : null}
+        </b>
+      </p>
+      {maxRounds ? (
+        <span>
+          <i style={{ transform: `scaleX(${Math.min(1, round / maxRounds)})` }} />
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 export function Table({ view, skew, send, open, qr, connected }: { view: View; skew: number; send: Send; open: Open; qr: string; connected: boolean }) {
   const { state, busy, card, note, banner } = view;
   const playing = state.phase === "playing";
   const actor = playing ? actorOf(state) : null;
   const ways = !busy && actor?.isLocal ? waysFor(state, actor, send, open) : null;
-  const alive = state.players.filter((p) => p.status === "active");
-  const leader = alive.reduce((best, p) => (netWorth(state, p) > netWorth(state, best) ? p : best), alive[0]);
+  const places = useMemo(() => {
+    const worth = new Map(state.players.filter((p) => p.status === "active").map((p) => [p.id, netWorth(state, p)]));
+    const order = [...worth].sort((a, b) => b[1] - a[1]);
+    return new Map(order.map(([id]) => [id, order.findIndex(([, w]) => w === worth.get(id)) + 1]));
+  }, [state]);
   const buying = ownable(state.pendingPurchaseTileId);
   const drawer = card && state.players.find((p) => p.id === card.playerId);
   const clock = playing && !busy && actor && !actor.isBot ? <Clock deadline={state.turnEndsAt} total={state.turnSeconds} skew={skew} /> : null;
   const answer = <Answer state={state} actor={actor} ways={ways} busy={busy} />;
 
   const sheet =
-    !playing || card ? null : state.auction ? (
+    !playing || card ? null : state.auction && !banner ? (
       <Auction state={state} answer={answer} />
-    ) : state.trade ? (
+    ) : state.trade && !banner ? (
       <Trade state={state} answer={answer} />
     ) : buying && !busy ? (
       <section className="sheet buy">
+        <Plaque icon="house">ที่ดินว่าง ซื้อเลยไหม?</Plaque>
         <Deed tile={buying} state={state} />
         {answer}
       </section>
@@ -346,18 +426,10 @@ export function Table({ view, skew, send, open, qr, connected }: { view: View; s
   return (
     <div className="table" data-scope>
       <aside className="rail">
-        <header>
-          <strong>
-            เศรษฐี<b>สยาม</b>
-          </strong>
-          <span>
-            รอบ <b>{state.round}</b>
-            {state.maxRounds ? `/${state.maxRounds}` : ""}
-          </span>
-        </header>
+        <Round state={state} />
         <ol className="plates" data-count={state.players.length}>
           {state.players.map((p) => (
-            <Plate key={p.id} player={p} state={state} current={p === actor} leader={p === leader && state.round > 1} clock={p === actor ? clock : null} />
+            <Plate key={p.id} player={p} state={state} current={p === actor} rank={state.round > 1 ? places.get(p.id) ?? 0 : 0} clock={p === actor ? clock : null} />
           ))}
         </ol>
         <footer>
@@ -367,7 +439,7 @@ export function Table({ view, skew, send, open, qr, connected }: { view: View; s
             <b>{state.roomCode}</b>
           </p>
           <button type="button" className="menu-key" onClick={() => open("menu")} aria-label="เมนู">
-            <Menu size={36} />
+            <Menu size={36} strokeWidth={3} />
           </button>
         </footer>
       </aside>
@@ -376,17 +448,19 @@ export function Table({ view, skew, send, open, qr, connected }: { view: View; s
 
       {card ? (
         <div className="mid" key={state.fxSeq}>
-          <div className={`drawn ${card.deck}`}>
+          {card.card.tone === "good" ? <Rays /> : null}
+          <div className={`drawn ${card.deck} ${card.card.tone}`}>
             <div className="back">
               <Art name={card.deck === "chance" ? "fortune" : "merit"} />
               <strong>{card.deck === "chance" ? "ดวง" : "งานบุญ"}</strong>
             </div>
-            <div className={`front ${card.card.tone}`}>
-              <header>
-                {drawer ? <Face player={drawer} size={60} /> : null} {drawer?.name}
-              </header>
+            <div className="front">
+              <header>{card.deck === "chance" ? "ดวง" : "งานบุญ"}</header>
               <Art name={card.deck === "chance" ? "fortune" : "merit"} />
               <p>{card.card.text}</p>
+              <footer>
+                {drawer ? <Face player={drawer} size={56} /> : null} {drawer?.name}
+              </footer>
             </div>
           </div>
         </div>
@@ -398,8 +472,8 @@ export function Table({ view, skew, send, open, qr, connected }: { view: View; s
         </div>
       ) : caption && !banner ? (
         <div className="under">
-          <div className="caption" key={busy ? caption : "prompt"}>
-            {speaker ? <Face player={speaker} size={60} /> : null}
+          <div className="caption" key={busy ? caption : "prompt"} style={color(speaker?.color)}>
+            {speaker ? <Face player={speaker} size={64} /> : null}
             <p>
               {busy ? null : <strong>{speaker?.name} </strong>}
               {caption}
@@ -417,35 +491,53 @@ export function Table({ view, skew, send, open, qr, connected }: { view: View; s
   );
 }
 
+/** Third, second, then first: the order the room should find out in. */
+const REVEAL = [1500, 800, 300];
+
 export function Winner({ state, again }: { state: GameState; again: () => void }) {
   const ranked = [...state.players].sort((a, b) => Number(b.id === state.winnerId) - Number(a.id === state.winnerId) || netWorth(state, b) - netWorth(state, a));
   const [first] = ranked;
   if (!first) return null;
+  const score = (p: Player) => (p.status === "bankrupt" ? 0 : netWorth(state, p));
+  const podium = [1, 0, 2].filter((i) => ranked[i]);
   return (
-    <div className="mid" data-scope data-panel>
-      <section className="sheet winner">
-        <div className="champ" style={color(first.color)}>
-          <Art name={`token-${first.avatar}`} />
-          <small>มหาเศรษฐีแห่งสยาม</small>
-          <h2>{first.name}</h2>
-        </div>
-        <div className="rank">
-          <h3>ทรัพย์สินรวม</h3>
-          <ol>
-            {ranked.map((p, i) => (
-              <li key={p.id} style={{ animationDelay: `${0.35 + i * 0.12}s` }}>
+    <div className="final" data-scope data-panel>
+      <div className="crest">
+        <Rays />
+        <small>มหาเศรษฐีแห่งสยาม</small>
+        <h2>{first.name}</h2>
+      </div>
+      <ol className="podium">
+        {podium.map((i) => {
+          const p = ranked[i];
+          return (
+            <li key={p.id} className={`step s${i + 1}`} style={{ ...color(p.color), animationDelay: `${REVEAL[i]}ms` }}>
+              {i === 0 ? <Art name="icon-crown" className="crown" /> : null}
+              <Art name={`token-${p.avatar}`} className="hero" />
+              <div>
                 <b>{i + 1}</b>
-                <Face player={p} size={64} />
-                <span>{p.name}</span>
-                <em>{p.status === "bankrupt" ? "ล้มละลาย" : baht(netWorth(state, p))}</em>
-              </li>
-            ))}
-          </ol>
-          <Btn tone="go" auto onClick={again}>
-            เล่นอีกรอบ
-          </Btn>
-        </div>
-      </section>
+                <strong>{p.name}</strong>
+                <em>{p.status === "bankrupt" ? "ล้มละลาย" : <CountUp to={score(p)} delay={REVEAL[i] + 200} />}</em>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {ranked.length > 3 ? (
+        <ol className="rest">
+          {ranked.slice(3).map((p, i) => (
+            <li key={p.id} style={color(p.color)}>
+              <b>{i + 4}</b>
+              <Face player={p} size={52} />
+              <span>{p.name}</span>
+              <em>{p.status === "bankrupt" ? "ล้มละลาย" : baht(score(p))}</em>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <Btn tone="go" icon="dice" auto onClick={again}>
+        เล่นอีกรอบ
+      </Btn>
     </div>
   );
 }

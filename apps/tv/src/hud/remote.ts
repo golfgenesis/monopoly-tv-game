@@ -81,7 +81,10 @@ export function useRemote(onBack: () => boolean): void {
       }
     };
     const onPointer = () => sound.unlock();
-    const onClick = (e: MouseEvent) => (e.target as Element).closest("button") && sound.play("select");
+    const onClick = (e: MouseEvent) => {
+      const button = (e.target as Element).closest("button");
+      if (button) sound.play(button.matches(".quiet, .no") ? "back" : "select");
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("pointerdown", onPointer);
     window.addEventListener("click", onClick);

@@ -18,7 +18,7 @@ import type {
   Player,
   Tile
 } from "./types";
-import { JAIL_FINE, netWorth, unmortgageCost } from "./queries";
+import { JAIL_FINE, netWorth, ownable, unmortgageCost } from "./queries";
 
 const STARTING_MONEY = 15000;
 const TURN_SECONDS = 30;
@@ -203,6 +203,7 @@ export function reduceGameState(state: GameState, action: GameAction): GameState
       next.pendingPurchaseTileId = null;
       log(next, `${player.name} ซื้อ ${tile.name} ในราคา ฿${tile.price.toLocaleString()}`, "good");
       next.fx.push({ kind: "buy", playerId: player.id, tileId: tile.id, amount: tile.price, auction: false });
+      announceStreets(next, [tile.id]);
       return next;
     }
 
@@ -580,6 +581,7 @@ function handleEndTurn(state: GameState, playerId: string): GameState {
       return next;
     }
     next.round += 1;
+    if (next.round === next.maxRounds) next.fx.push({ kind: "lastRound" });
   }
   next.currentPlayerId = nextPlayer?.id ?? null;
   next.canRoll = true;
@@ -709,8 +711,17 @@ function awardAuction(next: GameState): void {
       { kind: "auctionEnd", tileId: tile.id, winnerId: winner.id },
       { kind: "buy", playerId: winner.id, tileId: tile.id, amount: a.highBid, auction: true }
     );
+    announceStreets(next, [tile.id]);
   }
   next.auction = null;
+}
+
+/** These deeds just changed hands: tell the TV about every colour that is now complete. */
+function announceStreets(next: GameState, tileIds: string[]): void {
+  for (const group of new Set(tileIds.map((id) => ownable(id)!.group))) {
+    const ownerId = next.ownership[tileIds.find((id) => ownable(id)!.group === group)!];
+    if (ownerId && ownsWholeGroup(next, ownerId, group)) next.fx.push({ kind: "street", playerId: ownerId, group });
+  }
 }
 
 /* --------------------------------- trades --------------------------------- */
@@ -795,6 +806,7 @@ function handleRespond(state: GameState, playerId: string, accept: boolean): Gam
   to.money += t.offerCash - t.requestCash;
   log(next, `${from.name} ↔ ${to.name} แลกเปลี่ยนสำเร็จ!`, "good");
   close(true);
+  announceStreets(next, [...t.offerProps, ...t.requestProps]);
   next.trade = null;
   return next;
 }

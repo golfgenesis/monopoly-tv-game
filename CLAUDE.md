@@ -62,12 +62,17 @@ Data flow: phone/TV send a typed **action** → `GameHub` runs the **reducer** �
 - The whole UI is authored on a **fixed 1920×1080 `.stage`** that is `transform: scale()`d to fill the screen (`useStageScale`). The stage is a 320 px player rail on the left and the 1600×1080 board canvas on the right, which is always sized to real screen pixels. Prefer **px** sizing inside the stage; `vw`/`vh` resolve against the real viewport, not the stage, so avoid them for layout that must scale with the board.
 - Animation lengths live in `packages/shared/src/pacing.ts` (`BEAT`) only: the TV, bots and timers all read them.
 - **The board and city are a picture** (`world/board.webp`), not live 3D: the home TV (Mali-G52, 1.39 GHz A73) managed only ~10 fps drawing the city live. Only things that move are drawn per frame. Keep it that way: no shadow maps, no post-processing, no full-screen passes. If a TV still can't hold ~38 fps, `World.pace` lowers the canvas resolution by itself.
+- Menu icons (`packages/shared/art/icon-*.webp`) are rendered from `src/bake/icons.ts` with `bake.mjs … --only=icons`.
 - After changing tiles, prices, names, landmarks or `world/layout.ts`, re-render: `npm run dev --workspace @siamsetthi/tv`, then `node ~/.claude/tools/playwright/scripts/monopoly-tv-game/bake.mjs <outDir> --samples=256 --save`. It writes `board.webp` and the portraits in `packages/shared/art`.
 - The camera looks straight down through a shifted lens (`world/lens.ts`): the ground is undistorted (1 unit = 100 px at 1080p) and models are scaled by `SQUASH` in y and z.
+- **The board never moves on screen**: no zoom, pan, shake, or full-screen elements that grow, shrink or sweep across. The owner got dizzy from it on the 75" TV. Get excitement from light, particles, sound and small things moving in place.
 - HUD animation: `transform` and `opacity` only. No `backdrop-filter`, animated shadows or filters.
 - Everything clickable must be a `<button>` reachable with the remote (`hud/remote.ts`, `data-autofocus`, `data-scope`).
 - Build target is `chrome87`: old TV WebViews.
-- Settings persist in `localStorage`. Sound is synth Web Audio (no asset files) and needs a first user gesture to unlock.
+- For big moments the board goes dark inside the backdrop shader (`World.setNight`); never lay a full-screen dark layer over the canvas.
+- Look: thick ink outlines, chunky keys, player colours. Shared tokens (`--edge`, `--key-*`, `--thin/mid/fat/huge` text outlines) are in `packages/shared/src/ui.css`.
+- Settings persist in `localStorage`. In a browser, sound needs a first user gesture to unlock.
+- Sound: MP3s in `packages/shared/sound`, made from CC0 recordings by `scripts/sound/bake.py` (Python + ffmpeg; sources in `scripts/sound/CREDITS.md`), played by `Mixer` in `packages/shared/src/audio.ts`. `World` and the HUD ask for sounds by name (`sound.play("coin")`).
 
 ## Env vars (build-time, both frontends read them)
 
@@ -78,7 +83,7 @@ Data flow: phone/TV send a typed **action** → `GameHub` runs the **reducer** �
 
 - `node_modules/@siamsetthi/*` and `apps/*/dist` are **tracked in git** from the initial commit; source edits show as changes there via workspace symlinks. Don't be alarmed; don't reorganize git history unless asked.
 - Don't commit or push unless the user asks.
-- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright run. Scripts are in `~/.claude/tools/playwright/scripts/monopoly-tv-game/`: `party.mjs` (TV + 2 phones), `soak.mjs` (dice vs engine), `film.mjs` (a photo of each effect), `screens.mjs`, `recover.mjs`, `artretry.mjs`; `apk.mjs`/`remote.mjs`/`release.mjs` need an Android emulator.
+- Verify changes by building (`npm run build`) and, for behavior, a quick Playwright run. Scripts are in `~/.claude/tools/playwright/scripts/monopoly-tv-game/`: `party.mjs` (TV + 2 phones), `soak.mjs` (dice vs engine), `film.mjs` (a photo of each effect), `show.mjs` (plays chosen effects on demand), `listen.mjs` (records the game's audio), `still.mjs` (proves the board never moves), `screens.mjs`, `recover.mjs`, `artretry.mjs`; `apk.mjs`/`remote.mjs`/`release.mjs` need an Android emulator.
 
 ## Docs
 

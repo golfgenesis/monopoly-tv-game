@@ -8,19 +8,21 @@ import { LANDMARKS, TOKENS } from "../world/landmarks";
 import { PICTURE } from "../world/layout";
 import { createEye, frame } from "../world/lens";
 import { bakeMaterials, createDiorama } from "./diorama";
+import { ICONS } from "./icons";
 import { Studio } from "./studio";
 
 /**
  * Dev-only page: takes the pictures the game ships with. The board is shot once
  * at twice the TV's sharpness, and every landmark and piece gets a portrait.
  *   ?samples=24   quick look
- *   ?only=board | art
+ *   ?only=board | art | icons
  */
 const params = new URLSearchParams(location.search);
 const samples = Number(params.get("samples") ?? 256);
 const only = params.get("only");
 const DENSITY = Number(params.get("density") ?? 200);
 const PORTRAIT = 384;
+const ICON = 224;
 const out: Record<string, string> = {};
 const show = (name: string, canvas: HTMLCanvasElement) => {
   const figure = document.createElement("figure");
@@ -33,7 +35,7 @@ async function run(): Promise<void> {
   await Promise.all([700, 800, 900].map((w) => document.fonts.load(`${w} 40px "LINE Seed Sans TH"`, "กฐี฿0A")));
   const studio = new Studio();
 
-  if (only !== "art") {
+  if (!only || only === "board") {
     const scene = createDiorama(studio.environment, studio.renderer.capabilities.getMaxAnisotropy());
     const eye = createEye();
     const canvas = await studio.shoot(
@@ -51,7 +53,7 @@ async function run(): Promise<void> {
 
   if (only !== "board") {
     const materials = bakeMaterials(studio.environment);
-    const portrait = async (name: string, kit: Kit) => {
+    const portrait = async (name: string, kit: Kit, size = PORTRAIT) => {
       const scene = new THREE.Scene();
       const model = kit.build(materials);
       scene.add(model);
@@ -67,7 +69,7 @@ async function run(): Promise<void> {
           return camera;
         },
         {
-          w: PORTRAIT, h: PORTRAIT, samples: Math.min(samples, 160), reach: sphere.radius * 1.4, shadowSize: 1024,
+          w: size, h: size, samples: Math.min(samples, 160), reach: sphere.radius * 1.4, shadowSize: 1024,
           sun: new THREE.Vector3(-0.5, 1.1, 0.75), sunColor: "#fff0d8", sunPower: 2.4, softness: 0.1,
           skyColor: "#e4edff", skyPower: 1.75, exposure: 1.04
         }
@@ -75,6 +77,12 @@ async function run(): Promise<void> {
       out[name] = canvas.toDataURL("image/webp", 0.9);
       show(name, canvas);
     };
+    for (const [key, build] of Object.entries(ICONS)) {
+      const kit = new Kit({ soft: true, shade: 0 });
+      build(kit);
+      await portrait(`icon-${key}`, kit, ICON);
+    }
+    if (only === "icons") return;
     for (const [key, build] of Object.entries(LANDMARKS)) {
       const kit = new Kit({ soft: true, shade: 0 });
       build(kit);

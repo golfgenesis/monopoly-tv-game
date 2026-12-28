@@ -7,9 +7,9 @@ const FAR = EYE.height + 2;
 
 /**
  * …through a lens shifted towards the board, like an architect's camera. The
- * ground keeps its true shape, so showing any part of it is a plain crop of the
- * same picture. That is what lets the city be painted once, in full quality,
- * and still pan and zoom with live models standing exactly in place.
+ * ground keeps its true shape and lines up with the painted picture pixel for
+ * pixel. That is what lets the city be painted once, in full quality, with live
+ * models standing exactly in place.
  */
 export function createEye(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera();

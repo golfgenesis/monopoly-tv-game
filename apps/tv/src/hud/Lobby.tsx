@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Bot, Clock3, Gamepad2, HelpCircle, Play, Settings, Smartphone, UserPlus } from "lucide-react";
+import { Plus } from "lucide-react";
 import type { GameState } from "@siamsetthi/rules";
 import { CHARACTERS, MAX_PLAYERS, type Character } from "@siamsetthi/shared";
-import { Art, Btn } from "./parts";
+import { Art, Btn, Logo, Plaque } from "./parts";
 
 const LENGTHS = [
   { rounds: 10, label: "10 รอบ", note: "สั้น" },
@@ -40,49 +40,47 @@ export function Lobby({ state, qr, joinUrl, connected, act }: { state: GameState
   return (
     <div className="lobby" data-scope>
       <aside className="start">
-        <h1>
-          เศรษฐี<b>สยาม</b>
-        </h1>
-        <p>ซื้อที่ดิน สร้างตึก เก็บค่าเช่า ใครรวยที่สุดในกรุงเทพฯ คนนั้นชนะ</p>
+        <Logo />
+        <p>ซื้อที่ดิน สร้างตึก เก็บค่าเช่า ใครรวยที่สุดชนะ!</p>
         <nav>
           {players.length === 0 ? (
-            <Btn tone="go" auto className="main" onClick={() => setPicking("quick")}>
-              <Play fill="currentColor" /> เล่นเลย
+            <Btn tone="go" icon="dice" auto className="main" onClick={() => setPicking("quick")}>
+              เล่นเลย
               <small>คุณกับบอท 3 คน</small>
             </Btn>
           ) : (
-            <Btn tone="go" auto className="main" disabled={players.length < 2 || !connected} onClick={act.start}>
-              <Play fill="currentColor" /> เริ่มเกม
-              <small>{players.length < 2 ? "ต้องมีอย่างน้อย 2 คน" : `${players.length} คนพร้อมแล้ว`}</small>
+            <Btn tone="go" icon="dice" auto className="main" disabled={players.length < 2 || !connected} onClick={act.start}>
+              เริ่มเกม
+              <small>{players.length < 2 ? "ต้องมี 2 คน" : `${players.length} คนพร้อม`}</small>
             </Btn>
           )}
-          <Btn disabled={full} onClick={() => setPicking("join")}>
-            <Gamepad2 /> เพิ่มคนเล่นด้วยรีโมท
+          <Btn icon="remote" disabled={full} onClick={() => setPicking("join")}>
+            เพิ่มคนเล่นด้วยรีโมท
           </Btn>
-          <Btn disabled={full} onClick={act.addBot}>
-            <Bot /> เพิ่มบอท
+          <Btn icon="robot" disabled={full} onClick={act.addBot}>
+            เพิ่มบอท
           </Btn>
-          <Btn onClick={() => act.rounds(nextLength.rounds)}>
-            <Clock3 /> {length.label}
+          <Btn icon="clock" onClick={() => act.rounds(nextLength.rounds)}>
+            {length.label}
             <small>{length.note}</small>
           </Btn>
           <div className="pair">
-            <Btn onClick={() => act.open("rules")}>
-              <HelpCircle /> วิธีเล่น
+            <Btn icon="book" onClick={() => act.open("rules")}>
+              วิธีเล่น
             </Btn>
-            <Btn onClick={() => act.open("settings")}>
-              <Settings /> ตั้งค่า
+            <Btn icon="gear" onClick={() => act.open("settings")}>
+              ตั้งค่า
             </Btn>
           </div>
         </nav>
       </aside>
 
       <section className={`join ${joinUrl ? "" : "nonet"}`}>
+        <Plaque icon="phone">{joinUrl ? "สแกนเล่นด้วยมือถือ" : "เล่นด้วยมือถือ"}</Plaque>
         {joinUrl ? (
           <>
             {qr ? <img className="qr" src={qr} alt="" /> : <div className="qr" />}
             <div>
-              <h2>สแกนเล่นด้วยมือถือ</h2>
               <p>ต่อ Wi-Fi เดียวกับทีวีก่อน</p>
               <div className="code">
                 <small>รหัสห้อง</small>
@@ -93,7 +91,9 @@ export function Lobby({ state, qr, joinUrl, connected, act }: { state: GameState
           </>
         ) : (
           <p>
-            <Smartphone size={44} /> ทีวียังไม่ได้ต่อเครือข่าย ต่อ Wi-Fi แล้ว QR จะขึ้นตรงนี้ ระหว่างนี้เล่นด้วยรีโมทได้เลย
+            ทีวียังไม่ได้ต่อเครือข่าย
+            <br />
+            ต่อ Wi-Fi แล้ว QR จะขึ้นตรงนี้ หรือใช้รีโมทเล่นได้
           </p>
         )}
       </section>
@@ -105,16 +105,16 @@ export function Lobby({ state, qr, joinUrl, connected, act }: { state: GameState
             <li key={p?.id ?? `empty-${i}`}>
               {p ? (
                 <button type="button" className="seat" style={{ ["--c" as string]: p.color }} onClick={() => act.remove(p.id)}>
-                  <span className="stand">
-                    <Art name={`token-${p.avatar}`} />
+                  <Art name={`token-${p.avatar}`} />
+                  <span>
+                    <strong>{p.name}</strong>
+                    <small className="how">{p.isBot ? "บอท" : p.isLocal ? "รีโมท" : p.online ? "มือถือ" : "หลุดการเชื่อมต่อ"}</small>
+                    <small className="out">กดเพื่อเอาออก</small>
                   </span>
-                  <strong>{p.name}</strong>
-                  <small className="how">{p.isBot ? "บอท" : p.isLocal ? "รีโมท" : p.online ? "มือถือ" : "หลุดการเชื่อมต่อ"}</small>
-                  <small className="out">กดเพื่อเอาออก</small>
                 </button>
               ) : (
                 <div className="seat empty">
-                  <UserPlus size={40} />
+                  <Plus size={64} strokeWidth={3.4} />
                   <small>ที่ว่าง</small>
                 </div>
               )}
@@ -126,7 +126,7 @@ export function Lobby({ state, qr, joinUrl, connected, act }: { state: GameState
       {picking ? (
         <div className="veil" data-scope data-panel>
           <div className="sheet picker">
-            <h2>เลือกตัวหมากของคุณ</h2>
+            <Plaque>เลือกตัวหมากของคุณ</Plaque>
             <div className="grid">
               {CHARACTERS.map((c) => (
                 <button

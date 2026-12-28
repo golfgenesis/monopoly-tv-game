@@ -9,6 +9,21 @@
   --night-2: #1e2951;
   --night-3: #33406e;
   --sun: #ffc53d;
+  /* the dark line around everything */
+  --edge: #0e173f;
+  /* the blue field behind the players and the lobby, with a faint pattern of dots */
+  --field: radial-gradient(circle, #ffffff17 22%, transparent 24%) 0 0 / 34px 34px, linear-gradient(180deg, #4b77ff, #2b4fd6 45%, #1f379f);
+  --gloss: linear-gradient(180deg, #ffffff70, #ffffff14 46%, #00000008 50%, #0000003d);
+  /* chunky keys: light from above, a dark lip below */
+  --key-blue: linear-gradient(180deg, #7aa7ff, #4273f5 52%, #2c55d8);
+  --key-sun: linear-gradient(180deg, #ffec94, #ffc91f 52%, #ffa600);
+  --key-green: linear-gradient(180deg, #7df5b0, #24cb74 52%, #12a659);
+  --key-red: linear-gradient(180deg, #ff9ea6, #f74454 52%, #d42439);
+  /* outlined letters, drawn as a ring of shadows: thin, middle, fat, huge */
+  --thin: 2px 0 0 var(--edge), -2px 0 0 var(--edge), 0 2px 0 var(--edge), 0 -2px 0 var(--edge), 1.5px 1.5px 0 var(--edge), -1.5px 1.5px 0 var(--edge), 1.5px -1.5px 0 var(--edge), -1.5px -1.5px 0 var(--edge), 0 4px 0 var(--edge);
+  --mid: 4px 0 0 var(--edge), -4px 0 0 var(--edge), 0 4px 0 var(--edge), 0 -4px 0 var(--edge), 3px 3px 0 var(--edge), -3px 3px 0 var(--edge), 3px -3px 0 var(--edge), -3px -3px 0 var(--edge), 0 7px 0 var(--edge), 3px 6px 0 var(--edge), -3px 6px 0 var(--edge);
+  --fat: 7px 0 0 var(--edge), -7px 0 0 var(--edge), 0 7px 0 var(--edge), 0 -7px 0 var(--edge), 5px 5px 0 var(--edge), -5px 5px 0 var(--edge), 5px -5px 0 var(--edge), -5px -5px 0 var(--edge), 6.5px 3px 0 var(--edge), -6.5px 3px 0 var(--edge), 6.5px -3px 0 var(--edge), -6.5px -3px 0 var(--edge), 3px 6.5px 0 var(--edge), -3px 6.5px 0 var(--edge), 3px -6.5px 0 var(--edge), -3px -6.5px 0 var(--edge), 0 12px 0 var(--edge), 5px 10px 0 var(--edge), -5px 10px 0 var(--edge);
+  --huge: 11px 0 0 var(--edge), -11px 0 0 var(--edge), 0 11px 0 var(--edge), 0 -11px 0 var(--edge), 8px 8px 0 var(--edge), -8px 8px 0 var(--edge), 8px -8px 0 var(--edge), -8px -8px 0 var(--edge), 10px 4px 0 var(--edge), -10px 4px 0 var(--edge), 10px -4px 0 var(--edge), -10px -4px 0 var(--edge), 4px 10px 0 var(--edge), -4px 10px 0 var(--edge), 4px -10px 0 var(--edge), -4px -10px 0 var(--edge), 0 20px 0 var(--edge), 8px 17px 0 var(--edge), -8px 17px 0 var(--edge);
   --good: #0b8a55;
   --bad: #d92d3a;
   font-family: "LINE Seed Sans TH", "Noto Sans Thai", sans-serif;
@@ -21,23 +36,32 @@ em { font-style: normal; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 button:focus { outline: none; }
 
-.face { flex: none; display: inline-grid; place-items: center; border-radius: 32%; overflow: hidden; background: var(--c); }
-.face .art { width: 90%; }
+.btn { position: relative; display: block; border-radius: 26px; border: 5px solid var(--edge); background: var(--key-blue); color: #fff; font-weight: 900; text-shadow: 0 3px 0 #0000004d; box-shadow: inset 0 4px 0 #ffffff80, inset 0 -9px 0 #0000002e, 0 7px 0 var(--edge); transition: transform .12s ease-out; }
+.btn > span { display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.btn svg, .btn .art { flex: none; }
+.btn svg { stroke-width: 3; }
+.btn.go { background: var(--key-sun); color: var(--ink); text-shadow: 0 2px 0 #ffffff80; }
+.btn.no { background: var(--key-red); }
+.btn.quiet { background: linear-gradient(180deg, #f3f6ff, #d5def8); color: var(--ink); text-shadow: none; }
+.btn:disabled { opacity: .45; cursor: default; }
+
+.face { flex: none; display: inline-grid; place-items: center; border-radius: 34%; overflow: hidden; border: 4px solid var(--edge); background: var(--gloss), var(--c); }
+.face .art { width: 104%; }
 .money { font-weight: 800; font-variant-numeric: tabular-nums; }
 .money.up { color: var(--good); }
 .money.down { color: var(--bad); }
 
 /* Title deed: sizes are in em, so each app sets one font-size. */
 .deed { display: grid; }
-.deed .pic { display: grid; place-items: center; background: var(--c); border-radius: 1em; min-height: 0; }
+.deed .pic { position: relative; display: grid; place-items: center; background: radial-gradient(circle at 50% 42%, #ffffffa6, #ffffff00 62%), var(--gloss), var(--c); border: 5px solid var(--edge); box-shadow: inset 0 0 0 4px #ffffff66; border-radius: 1em; min-height: 0; }
 .deed .pic .art { width: 11em; height: 11em; object-fit: contain; }
 .deed .info { min-width: 0; }
 .deed .info > small { font-weight: 700; color: var(--soft); }
-.deed .info > strong { display: block; font-size: 2em; line-height: 1.25; font-weight: 900; }
-.deed .price { display: block; font-size: 1.5em; line-height: 1.3; font-weight: 800; }
+.deed .info > strong { display: block; font-size: 2.1em; line-height: 1.25; font-weight: 900; }
+.deed .price { display: inline-block; padding: 0 .5em; border-radius: .5em; border: 4px solid var(--edge); background: var(--key-sun); font-size: 1.5em; line-height: 1.3; font-weight: 900; }
 .deed ul { margin-top: .5em; }
-.deed li { display: flex; justify-content: space-between; padding: .18em .7em; border-radius: .5em; color: var(--soft); }
-.deed li b { font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.deed li { display: flex; justify-content: space-between; padding: .16em .7em; border-radius: .5em; color: var(--soft); font-weight: 700; }
+.deed li b { font-weight: 900; color: var(--ink); font-variant-numeric: tabular-nums; }
 .deed li:nth-child(odd) { background: var(--mist); }
 .deed li.on { background: var(--sun); color: var(--ink); font-weight: 700; }
 .deed footer { margin-top: .5em; padding: 0 .7em; font-size: .9em; color: var(--soft); }

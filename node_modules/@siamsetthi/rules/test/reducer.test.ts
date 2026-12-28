@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createInitialState, reduceGameState } from "../src";
+import { createInitialState, ownable, reduceGameState } from "../src";
 import type { GameState } from "../src";
 
 function twoPlayerGame(): GameState {
@@ -324,6 +324,48 @@ describe("effect script (fx) for the TV", () => {
     expect(state.fx[2]).toMatchObject({ amount: 300 }); // only the cash that existed
   });
 
+  it("announces a colour the moment its last deed is bought, and not before", () => {
+    let state = twoPlayerGame();
+    // บางลำพู and สำเพ็ง are the whole of their colour; p1 starts next to the second one
+    state = reduceGameState(state, { type: "rollDice", playerId: "p1", dice: [1, 2], draw: 0 });
+    const half = reduceGameState(state, { type: "buyTile", playerId: "p1" });
+    expect(kinds(half)).toEqual(["buy"]);
+    state.ownership["banglamphu"] = "p1";
+    state.players[0].properties = ["banglamphu"];
+    const whole = reduceGameState(state, { type: "buyTile", playerId: "p1" });
+    expect(kinds(whole)).toEqual(["buy", "street"]);
+    expect(whole.fx[1]).toEqual({ kind: "street", playerId: "p1", group: ownable("sampheng")!.group });
+  });
+
+  it("announces a colour completed by an auction", () => {
+    let state = twoPlayerGame();
+    state.ownership["banglamphu"] = "p2";
+    state.players[1].properties = ["banglamphu"];
+    state = reduceGameState(state, { type: "rollDice", playerId: "p1", dice: [1, 2], draw: 0 });
+    state = reduceGameState(state, { type: "skipBuy", playerId: "p1" });
+    state = reduceGameState(state, { type: "passAuction", playerId: "p1" });
+    state = reduceGameState(state, { type: "bidAuction", playerId: "p2", amount: 100 });
+    expect(kinds(state).slice(-3)).toEqual(["auctionEnd", "buy", "street"]);
+    expect(state.fx[state.fx.length - 1]).toMatchObject({ playerId: "p2" });
+  });
+
+  it("announces colours completed on either side of a trade", () => {
+    let state = twoPlayerGame();
+    const own = (id: string, ids: string[]) => {
+      state.players.find((p) => p.id === id)!.properties = ids;
+      for (const t of ids) state.ownership[t] = id;
+    };
+    own("p1", ["banglamphu", "sathorn"]);
+    own("p2", ["sampheng", "asoke"]);
+    state = reduceGameState(state, { type: "proposeTrade", playerId: "p1", toId: "p2", offerProps: ["sathorn"], offerCash: 0, requestProps: ["sampheng"], requestCash: 0 });
+    state = reduceGameState(state, { type: "respondTrade", playerId: "p2", accept: true });
+    expect(state.fx).toEqual([
+      { kind: "tradeEnd", fromId: "p1", toId: "p2", accepted: true },
+      { kind: "street", playerId: "p2", group: ownable("sathorn")!.group },
+      { kind: "street", playerId: "p1", group: ownable("sampheng")!.group }
+    ]);
+  });
+
   it("rejects a trade with a non-finite cash amount", () => {
     const state = twoPlayerGame();
     const same = reduceGameState(state, {
@@ -371,6 +413,8 @@ describe("effect script (fx) for the TV", () => {
     endTurn("p1");
     endTurn("p2");
     expect(state).toMatchObject({ phase: "playing", round: 2 });
+    // round 2 of 2: the TV is told before the first turn of it
+    expect(state.fx).toEqual([{ kind: "lastRound" }, { kind: "turn", playerId: "p1" }]);
     endTurn("p1");
     endTurn("p2");
     expect(state).toMatchObject({ phase: "finished", winnerId: "p2" });

@@ -1,19 +1,21 @@
 export interface TvSettings {
-  sound: boolean;
-  music: boolean;
-  /** Moving camera and shake. Off = one steady view of the board. */
-  cinematic: boolean;
+  /** 0 off, 1 soft, 2 normal, 3 loud. */
+  sound: number;
+  music: number;
   pace: number;
   /** Overscan compensation: 0.88–1 of the fitted size. */
   zoom: number;
 }
 
 const KEY = "siamsetthi.tv.settings";
-const DEFAULTS: TvSettings = { sound: true, music: true, cinematic: true, pace: 1, zoom: 1 };
+const DEFAULTS: TvSettings = { sound: 2, music: 2, pace: 1, zoom: 1 };
 
 export function loadSettings(): TvSettings {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<TvSettings>) };
+    const saved = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<TvSettings>) };
+    // Before 2.1 these were on/off.
+    const level = (v: unknown) => (typeof v === "number" ? v : v ? 2 : 0);
+    return { ...saved, sound: level(saved.sound), music: level(saved.music) };
   } catch {
     return DEFAULTS;
   }

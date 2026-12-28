@@ -7,8 +7,9 @@ import type { GameFx } from "@siamsetthi/rules";
  * the table hasn't seen yet.
  */
 export const BEAT = {
-  start: 2600,
-  turn: 900,
+  start: 2800,
+  lastRound: 2000,
+  turn: 1100,
   roll: 2300,
   step: 235,
   land: 420,
@@ -16,7 +17,8 @@ export const BEAT = {
   jail: 2100,
   card: 3000,
   pay: 1150,
-  buy: 1500,
+  buy: 1300,
+  street: 2100,
   build: 1350,
   sell: 800,
   mortgage: 800,

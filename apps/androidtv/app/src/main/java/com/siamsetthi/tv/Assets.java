@@ -18,6 +18,7 @@ final class Assets {
         TYPES.put("ico", "image/x-icon");
         TYPES.put("woff", "font/woff");
         TYPES.put("woff2", "font/woff2");
+        TYPES.put("mp3", "audio/mpeg");
     }
 
     private Assets() {}
